@@ -84,7 +84,7 @@ Splits very wide or very long images into a grid of smaller tiles. Use these for
 
 The limits are in exported pixels, so with `use_2x_images_if_possible` on, a 2000px-wide artboard exports at 4000px. `4096` is a good starting point for both.
 
-Tiles are saved to a `chunks` folder next to where the image would go, as `<name>-r<row>c<col>.<ext>`. Each export deletes the previous export's tiles, so turning chunking off brings back the single image. With a transparent format (`png`/`png24` with `png_transparent`, or `webp`), tiles with no artwork are skipped. Tiles load like the regular images: only the current breakpoint's tiles are downloaded.
+Tiles are saved to a `chunks` folder next to where the image would go, as `<name>-r<row>c<col>.<ext>`. Each export deletes the previous export's tiles, so turning chunking off brings back the single image. With a transparent format (`png`, `png24` or `webp` with `image_transparent` enabled), tiles with no artwork are skipped. Tiles load like the regular images: only the current breakpoint's tiles are downloaded.
 
 Tiles line up without visible seams. One exception: if you move a transparent chunked layer by a fraction of a pixel, for example with a parallax `transform`, a faint seam can show. In Chrome, adding `will-change: transform` to the element you move removes it.
 
@@ -197,13 +197,19 @@ Options: any integer from 2 to 256
 
 Default: `256`
 
-### png_transparent
+<span id="png_transparent"></span>
 
-Makes PNG backgrounds transparent. This can lower image quality; `image_format: png24` gives better results.
+### image_transparent
+
+Makes PNG, PNG24 and WebP backgrounds transparent. When disabled, these images export with an opaque matte. JPG is always opaque. For better transparent PNG quality, use `image_format: png24` instead of `png`.
+
+Previously named `png_transparent`. Saved profiles are migrated automatically, and older documents still accept that name. If both names are set, `image_transparent` wins. Tagged `:png`, `:png24` and `:webp` layers always export with transparency, regardless of this setting.
+
+The saved default profile is updated once to `image_transparent: false`. Named profiles and settings saved in existing documents are unchanged.
 
 Options: `yes`, `no`
 
-Default: `true`
+Default: `false`
 
 ### priority_fetch :badge[New]
 

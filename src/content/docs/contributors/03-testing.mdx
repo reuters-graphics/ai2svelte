@@ -43,3 +43,17 @@ pnpm test:visual:generate            # re-run the real Illustrator export
 playwright test --update-snapshots   # accept new screenshots
 vitest run src/js/main/__tests__/ai2svelte-output.test.ts -u  # accept new .svelte snapshot
 ```
+
+### Document persistence tests
+
+`pnpm test:persistence` checks that styles, settings and the cleanup manifest survive closing and reopening real Illustrator documents. It requires Illustrator and a prior `pnpm build`. Close all Illustrator documents before running it; the full suite includes quitting and relaunching Illustrator.
+
+To run only the cleanup regression without quitting Illustrator:
+
+```bash
+pnpm test:persistence --skip-quit "cleanup manifest"
+```
+
+This case exports twice, checks that both exports' relative paths survive reopening, deletes one older image, and saves and reopens again. It verifies that the deleted manifest entry does not return and that the retained files still exist.
+
+Run `pnpm test:persistence --skip-quit "cleanup last export"` to check that the latest-run list can be loaded after reopening without exporting again, and that deleting a selected latest-run image stays reflected in both XMP lists after saving and reopening.

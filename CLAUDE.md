@@ -234,6 +234,7 @@ Keep this list current when a setting is dropped or renamed, so stale keys in ol
 
 | Setting | Version | Why / replacement |
 |---|---|---|
+| `png_transparent` | 1.0.10 | Renamed `image_transparent` (also drives WebP); old name still read by the engine |
 | `jpg_quality` | 1.0.10 | Renamed `image_quality` (also drives WebP); old name still read by the engine |
 | `html_output_extension` | 1.0.9 | `.svelte` is the only output |
 | `respect_height` | 1.0.5 | Replaced by `fit_mode` (`width` / `height` / `cover`) |

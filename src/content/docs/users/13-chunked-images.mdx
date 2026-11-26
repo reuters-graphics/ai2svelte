@@ -161,7 +161,7 @@ Because each tile is a separate, smaller image, the browser can decode the tiles
 
 ### Empty tiles
 
-With a transparent format (`png` or `png24` with `png_transparent`, or `webp`), tiles with no artwork aren't exported at all, and no element is added for them. This helps layers where the artwork is spread out, for example scattered clouds on a wide sky.
+With a transparent format (`png`, `png24` or `webp` with `image_transparent` enabled), tiles with no artwork aren't exported at all, and no element is added for them. This helps layers where the artwork is spread out, for example scattered clouds on a wide sky.
 
 ai2svelte first skips tiles that no object's bounds reach. Then, after the export, it checks each tile's pixels and deletes any tile that came out fully transparent, along with its element. That catches the tiles a single large object covers without drawing on them, for example a long diagonal line or one big transparent cloud shape.
 

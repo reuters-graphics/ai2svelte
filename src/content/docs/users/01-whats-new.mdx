@@ -6,6 +6,11 @@ sidebar:
   order: 101
 ---
 
+### Unreleased
+
+- Finds earlier SVG and image outputs no longer referenced by the latest Svelte export and offers a checked-by-default review before deleting them. The file history travels in the Illustrator document's XMP metadata. See [Cleaning up export files](../export-cleanup/)
+- Keeps **Cleanup exported files** available after reopening the panel or Illustrator and excludes deleted WebP intermediate PNGs from cleanup history
+
 ### v1.0.10
 
 - Adds a Text tab to batch edit text and manually set translations by configured language. See [Manual text translations](../text-translations/)
@@ -14,6 +19,8 @@ sidebar:
 - Illustrator 2027 (v31) is now tested and supported
 - Adds WebP support, via `image_format: webp` or `:webp` tagged layers, and makes it the default for new documents
 - Renames `jpg_quality` to `image_quality`, which now also sets WebP quality
+- Renames `png_transparent` to `image_transparent`, which now also controls WebP background transparency. Saved profiles are migrated automatically; older documents still work
+- Defaults `image_transparent` to `false` and updates the saved default profile once. Named profiles and settings saved in existing documents are unchanged
 - Adds `image_chunk_width` and `image_chunk_height`, which split very wide or long images into tiles that decode faster. See [Chunked images](../chunked-images/)
 - Adds `use_2x_images_if_possible: both`, which exports 1x and 2x images so each screen downloads only the size it needs
 - Adds `artboard_background`, which paints a color behind each artboard. See [Settings reference](../ai2svelte-settings-reference/#artboard_background)
