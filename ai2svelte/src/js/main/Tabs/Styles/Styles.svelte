@@ -203,40 +203,42 @@
 
   <ExtraConfigs {activeTab} {activeFormat} />
 
-  <SectionTabBar
-    labels={["shadows", "animations"]}
-    tooltipDescription={["Add shadows", "Add animations"]}
-    formats={["UI", "Code"]}
-    formatTooltipDescription={["Simplified settings", "Advanced settings"]}
-    bind:activeFormat
-    bind:activeTab
-  ></SectionTabBar>
+  <div class="styles-card">
+    <SectionTabBar
+      labels={["shadows", "animations"]}
+      tooltipDescription={["Add shadows", "Add animations"]}
+      formats={["UI", "Code"]}
+      formatTooltipDescription={["Simplified settings", "Advanced settings"]}
+      bind:activeFormat
+      bind:activeTab
+    ></SectionTabBar>
 
-  <div class="content">
-    {#if activeFormat == "UI"}
-      {#if activeTab == "shadows"}
-        <Shadows />
-      {:else if activeTab == "animations"}
-        <Animations />
+    <div class="content">
+      {#if activeFormat == "UI"}
+        {#if activeTab == "shadows"}
+          <Shadows />
+        {:else if activeTab == "animations"}
+          <Animations />
+        {/if}
+      {:else if activeFormat == "Code"}
+        <div
+          class="code-editor content-item"
+          in:fly={{ y: -50, duration: 300 }}
+          out:fly={{ y: 50, duration: 300 }}
+        >
+          <CmTextArea
+            bind:editor={codeEditor}
+            bind:textValue={editableCssString}
+            type="css"
+            onUpdate={(e: string) => {
+              debouncedUpdateStyle(e);
+              getStyleIdentifier();
+              fetchSelectorFromEditor();
+            }}
+          />
+        </div>
       {/if}
-    {:else if activeFormat == "Code"}
-      <div
-        class="code-editor content-item"
-        in:fly={{ y: -50, duration: 300 }}
-        out:fly={{ y: 50, duration: 300 }}
-      >
-        <CmTextArea
-          bind:editor={codeEditor}
-          bind:textValue={editableCssString}
-          type="css"
-          onUpdate={(e: string) => {
-            debouncedUpdateStyle(e);
-            getStyleIdentifier();
-            fetchSelectorFromEditor();
-          }}
-        />
-      </div>
-    {/if}
+    </div>
   </div>
 </div>
 
@@ -265,6 +267,21 @@
     flex-direction: column;
     align-items: flex-start;
     gap: var(--space-m);
+  }
+
+  .styles-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 100%;
+    padding: var(--space-s);
+    background-color: var(--color-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+
+    :global([data-theme="light"]) & {
+      border-color: transparent;
+    }
   }
 
   .card-container {

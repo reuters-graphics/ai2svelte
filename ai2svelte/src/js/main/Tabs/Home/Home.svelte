@@ -152,8 +152,7 @@
   }
 
   .cta-button:hover {
-    background-color: var(--color-accent-primary);
-    color: var(--color-white);
+    background-color: var(--color-secondary);
   }
 
   .cta-button:disabled {
@@ -161,7 +160,7 @@
     $secondary-clr: rgba(0, 0, 0, 0.25);
     cursor: not-allowed;
     opacity: 0.5;
-    color: var(--color-white);
+    color: var(--color-on-accent, var(--color-white));
     background:
       repeating-linear-gradient(
         -45deg,

@@ -322,9 +322,7 @@
       {/key}
     {/if}
 
-    <hr />
-
-    <FontSettings {activeFormat} />
+    <FontSettings />
   </div>
 
   <div id="reset-settings">
@@ -391,7 +389,7 @@
       min-width: 0;
       min-height: 2.5rem;
       padding: var(--space-s);
-      border: 1px solid var(--color-border-subtle);
+      border: 1px solid var(--color-border);
       border-radius: var(--radius-lg);
       background-color: var(--color-primary);
       color: var(--color-text);

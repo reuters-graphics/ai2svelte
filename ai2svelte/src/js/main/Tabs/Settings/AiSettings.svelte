@@ -132,6 +132,7 @@
     title="Settings"
     labels={["UI", "Code"]}
     tooltipDescription={["Simplified settings", "Advanced settings"]}
+    toggleOnTap
     bind:activeValue={activeFormat}
   />
 
@@ -218,14 +219,30 @@
   .ai-settings {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.5rem;
+    padding: var(--space-s);
+    background-color: var(--color-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+
+    :global([data-theme="light"]) & {
+      border-color: transparent;
+    }
+  }
+
+  .ai-settings :global(.section) {
+    align-items: center;
+  }
+
+  .ai-settings :global(hr) {
+    display: none;
   }
 
   .options {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px;
   }
 
   .ai-setting {

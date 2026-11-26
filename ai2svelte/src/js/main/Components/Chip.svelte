@@ -18,7 +18,7 @@
   .chip {
     cursor: pointer;
     flex-grow: 1;
-    background-color: var(--color-primary);
+    background-color: var(--color-control);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     color: var(--color-text);

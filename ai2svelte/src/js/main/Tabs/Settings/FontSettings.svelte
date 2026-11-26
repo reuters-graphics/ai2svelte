@@ -1,11 +1,12 @@
 <script lang="ts">
   import Input from "../../Components/Input.svelte";
   import CmTextArea from "../../Components/CMTextArea.svelte";
+  import SectionTitle from "../../Components/SectionTitle.svelte";
   import { convertStringToObject } from "./utils";
 
   import { userData } from "../../state.svelte";
 
-  let { activeFormat = "UI" } = $props();
+  let activeFormat: string = $state("UI");
 
   // holds key-value pairs as string
   let yamlString: string = $derived.by(() => {
@@ -21,7 +22,13 @@
 </script>
 
 <div class="font-settings">
-  <p class="title">Font Configuration</p>
+  <SectionTitle
+    title="Font Configuration"
+    labels={["UI", "Code"]}
+    tooltipDescription={["Simplified settings", "Advanced settings"]}
+    toggleOnTap
+    bind:activeValue={activeFormat}
+  />
   {#if activeFormat === "UI"}
     <div class="options content-item">
       {#each Object.keys(userData.fontsConfig) as key, index (key)}
@@ -52,7 +59,23 @@
   .font-settings {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.5rem;
+    padding: var(--space-s);
+    background-color: var(--color-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+
+    :global([data-theme="light"]) & {
+      border-color: transparent;
+    }
+  }
+
+  .font-settings :global(.section) {
+    align-items: center;
+  }
+
+  .font-settings :global(hr) {
+    display: none;
   }
   .ai-setting {
     flex-grow: 1;
@@ -62,13 +85,6 @@
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
-    gap: 8px;
-  }
-  .title {
-    text-transform: uppercase;
-    font-size: var(--font-size-lg);
-    letter-spacing: 0.1rem;
-    font-weight: 500;
-    user-select: none;
+    gap: 4px;
   }
 </style>

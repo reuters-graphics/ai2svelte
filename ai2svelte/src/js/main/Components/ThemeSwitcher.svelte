@@ -65,7 +65,7 @@
         >
           <g class="icon">
             <path
-              fill="var(--color-text)"
+              fill="var(--color-text-muted)"
               style="transform: scale(0.7); transform-origin: center;"
               d="M287.5 32C164 32 64 132.3 64 256S164 480 287.5 480c60.6 0 115.5-24.2 155.8-63.4c5-4.9 6.3-12.5 3.1-18.7s-10.1-9.7-17-8.5c-9.8 1.7-19.8 2.6-30.1 2.6c-96.9 0-175.5-78.8-175.5-176c0-65.8 36-123.1 89.3-153.3c6.1-3.5 9.2-10.5 7.7-17.3s-7.3-11.9-14.3-12.5c-6.3-.5-12.6-.8-19-.8z"
             />
@@ -84,7 +84,6 @@
     position: relative;
     height: 24px;
     width: 24px;
-    background-color: var(--color-secondary);
     border-radius: 24px;
     overflow: hidden;
   }
@@ -93,7 +92,7 @@
     cursor: pointer;
 
     .icon {
-      opacity: 0.7;
+      opacity: 1;
     }
   }
 
@@ -113,7 +112,7 @@
 
       .icon {
         transform-origin: center;
-        opacity: 0.4;
+        opacity: 0.65;
         @include animation-default;
       }
     }

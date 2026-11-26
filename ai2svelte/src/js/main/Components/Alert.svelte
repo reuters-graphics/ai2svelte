@@ -31,8 +31,10 @@
   .alert {
     width: 100%;
     text-align: center;
-    background-color: hsl(349 70% 45% / 0.2);
-    color: hsl(349 70% 45% / 1);
+    background-color: var(--color-alert-bg);
+    color: var(--color-alert-text);
+    border: 2px solid var(--color-alert-border);
+    box-shadow: 0 0 8px var(--color-alert-glow);
     padding: 0.25rem 0.25rem 0.35rem 0.25rem;
     border-radius: var(--radius-sm);
     margin-bottom: 1rem;

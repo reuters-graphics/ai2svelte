@@ -56,4 +56,27 @@ describe("Selector (RadioGroup)", () => {
       "false",
     );
   });
+
+  it("toggles options when either segment or the track is tapped", async () => {
+    render(Selector, {
+      labels: ["UI", "Code"],
+      value: "UI",
+      toggleOnTap: true,
+    });
+    const group = screen.getByRole("radiogroup");
+    const uiButton = screen.getByText("UI").closest("button")!;
+    const codeButton = screen.getByText("Code").closest("button")!;
+
+    await userEvent.click(uiButton);
+    expect(codeButton).toHaveAttribute("data-checked", "true");
+
+    await userEvent.click(codeButton);
+    expect(uiButton).toHaveAttribute("data-checked", "true");
+
+    await userEvent.click(codeButton);
+    expect(codeButton).toHaveAttribute("data-checked", "true");
+
+    await userEvent.click(group);
+    expect(uiButton).toHaveAttribute("data-checked", "true");
+  });
 });

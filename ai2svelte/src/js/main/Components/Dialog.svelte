@@ -134,7 +134,7 @@
     padding: var(--space-m);
     border: 1px solid var(--color-border);
     border-radius: 0;
-    background: var(--color-primary);
+    background: var(--color-elevated);
     color: var(--color-text);
     font: inherit;
     font-size: var(--font-size-sm);
@@ -145,7 +145,7 @@
   }
 
   dialog :global(.dialog-link:hover) {
-    background: var(--color-text-muted);
+    background: var(--color-elevated-hover);
   }
 
   dialog :global(.dialog-button) {
@@ -155,7 +155,7 @@
     padding: var(--space-m);
     border: 0;
     border-radius: 0;
-    background: var(--color-primary);
+    background: var(--color-elevated);
     color: var(--color-text);
     font: inherit;
     font-size: var(--font-size-sm);
@@ -167,8 +167,10 @@
   }
 
   dialog :global(.dialog-button.primary) {
-    background: var(--color-accent-primary);
-    color: var(--color-white);
+    background: var(--color-accent-fill, var(--color-accent-primary));
+    color: var(--color-on-accent, var(--color-white));
+    box-shadow: inset 0 0 0 1px
+      var(--color-accent-fill-border, var(--color-accent-primary));
   }
 
   dialog :global(.dialog-button.danger) {
@@ -177,11 +179,11 @@
   }
 
   dialog :global(.dialog-button:hover:not(:disabled)) {
-    background: var(--color-text-muted);
+    background: var(--color-elevated-hover);
   }
 
   dialog :global(.dialog-button.primary:hover:not(:disabled)) {
-    background: var(--color-accent-primary);
+    background: var(--color-accent-fill, var(--color-accent-primary));
     filter: brightness(1.1);
   }
 

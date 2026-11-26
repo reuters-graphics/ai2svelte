@@ -37,7 +37,7 @@
     cursor: pointer;
     padding: var(--space-m) var(--space-l);
     color: var(--color-text);
-    background-color: var(--color-primary);
+    background-color: var(--color-control);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
     font-size: var(--font-size-sm);
@@ -49,9 +49,9 @@
   }
 
   button:hover:not(:disabled) {
-    background-color: var(--color-accent-primary);
-    border-color: var(--color-accent-primary);
-    color: var(--color-white);
+    background-color: var(--color-accent-fill, var(--color-accent-primary));
+    border-color: var(--color-accent-fill-border, var(--color-accent-primary));
+    color: var(--color-on-accent, var(--color-white));
   }
 
   button:focus-visible {
@@ -70,6 +70,7 @@
     font-size: var(--font-size-base);
     text-transform: uppercase;
     padding: var(--space-2xs);
+    border-radius: calc(var(--radius-lg) - 4px);
     margin: 0;
     letter-spacing: 0;
     border: unset;

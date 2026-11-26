@@ -2,47 +2,54 @@
 
 // accent
 $accent-primary: #dc4300;
-$accent-secondary: #241e1c;
 
 // backgrounds
 // One scale: background < primary (surface) < secondary (raised/hover).
 // One border color. Three text levels. One accent.
 $dark-theme: (
-  background: #121212,
-  primary: #1c1c1c,
+  background: #050505,
+  control: #151515,
+  primary: #252525,
   secondary: #292929,
+  elevated: #383838,
+  elevated-hover: #454545,
   border: #333333,
-  border-subtle: #2a2a2a,
   invert: #000000,
 
   accent-primary: #dc4300,
-  accent-secondary: #241e1c,
   warning: #ff5c5c,
+  alert-bg: #ff33551f,
+  alert-text: #ff5c77,
+  alert-border: #ff335580,
+  alert-glow: #ff335540,
   text: #f2f2f2,
   text-secondary: #a3a3a3,
   text-muted: #6b6b6b,
 
-  black: #000000,
   white: #ffffff,
 );
 
 $light-theme: (
-  background: #e8e8e8,
-  primary: #ffffff,
-  secondary: #dadada,
-  border: #bfbfbf,
-  border-subtle: #cfcfcf,
+  background: #ffffff,
+  control: #ffffff,
+  primary: #eeeeee,
+  secondary: #f0f0f0,
+  elevated: #ffffff,
+  elevated-hover: #ececec,
+  border: #ebebeb,
   invert: #ffffff,
 
   accent-primary: #dc4300,
-  accent-secondary: #241e1c,
-  warning: #d92d20,
+  warning: #c4221a,
+  alert-bg: #c4221a,
+  alert-text: #ffffff,
+  alert-border: transparent,
+  alert-glow: #e5566a00,
 
-  text: #1a1a1a,
-  text-secondary: #555555,
-  text-muted: #8a8a8a,
+  text: #141414,
+  text-secondary: #474747,
+  text-muted: #8f8f8f,
 
-  black: #000000,
   white: #ffffff,
 );
 

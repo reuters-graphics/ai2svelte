@@ -254,7 +254,7 @@
     width: 100%;
     position: relative;
     height: 20rem;
-    background-color: var(--color-primary);
+    background-color: var(--color-control);
     border-radius: var(--radius-lg);
     overflow: hidden;
 

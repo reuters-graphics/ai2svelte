@@ -112,8 +112,8 @@
         <svg width="100%" height="80px">
           <defs>
             <linearGradient id="Gradient" x1="0" x2="100%" y1="50%" y2="50%">
-              <stop offset="0%" stop-color="var(--color-secondary)" />
-              <stop offset="49.99%" stop-color="var(--color-secondary)" />
+              <stop offset="0%" stop-color="var(--color-text-muted)" />
+              <stop offset="49.99%" stop-color="var(--color-text-muted)" />
               <stop offset="50.01%" stop-color="var(--color-accent-primary)" />
               <stop offset="100%" stop-color="var(--color-accent-primary)" />
             </linearGradient>
@@ -163,7 +163,8 @@
   }
 
   .card-animation {
-    background-color: var(--color-primary);
+    background-color: transparent;
+    border: 1px solid var(--color-border);
     @include animation-default;
   }
 
@@ -172,6 +173,9 @@
     font-size: var(--font-size-base);
     color: var(--color-text);
     text-align: left;
+    margin: 0;
+    padding: var(--space-s);
+    line-height: 1;
     text-transform: uppercase;
   }
 

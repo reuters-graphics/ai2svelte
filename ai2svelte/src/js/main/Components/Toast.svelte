@@ -43,6 +43,8 @@
     z-index: 11;
     padding: var(--space-s);
     border-radius: var(--radius-sm);
-    background-color: var(--color-primary);
+    background-color: var(--color-elevated);
+    color: var(--color-text);
+    box-shadow: 0 var(--space-s) var(--space-xl) #0004;
   }
 </style>

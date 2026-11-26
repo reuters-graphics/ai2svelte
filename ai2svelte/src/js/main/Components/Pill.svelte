@@ -84,11 +84,11 @@
     background-color: var(--color-accent-primary);
 
     svg {
-      fill: var(--color-white);
+      fill: var(--color-on-accent, var(--color-white));
     }
 
     p {
-      color: var(--color-white);
+      color: var(--color-on-accent, var(--color-white));
       opacity: 1 !important;
     }
   }

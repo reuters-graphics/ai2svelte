@@ -26,6 +26,8 @@
   // change this number when new backdrops are added
   const maxBackdropCount: number = 14;
 
+  const defaultSpecimen =
+    "My dev job requires fixing buggy code with zeal and panache";
   let allSpecimens: string[] = $state([]);
 
   /**
@@ -59,8 +61,7 @@
       stylesState.specimen =
         allSpecimens[Math.floor(Math.random() * allSpecimens.length)];
     } else {
-      stylesState.specimen =
-        "My dev job requires fixing buggy code with zeal and panache";
+      stylesState.specimen = defaultSpecimen;
     }
 
     const weight = ((stylesState.specimenWeight + 50) % 900) + 50;
@@ -74,7 +75,12 @@
   onMount(async () => {
     allSpecimens = [...$userSpecimens];
 
-    changeSpecimen();
+    // First load starts on the English specimen (first in the list) at
+    // Bold; remounts keep whatever the user cycled to.
+    if (!stylesState.specimen) {
+      stylesState.specimen = allSpecimens[0] ?? defaultSpecimen;
+      stylesState.specimenWeight = 700;
+    }
     stylesState.backdrop = await fetchNewImageURL();
   });
 </script>

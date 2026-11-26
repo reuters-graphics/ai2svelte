@@ -39,6 +39,7 @@
   // is interacting; release focus afterwards. Keyboard use keeps focus.
   let rangeEl: HTMLElement | undefined = $state();
   let pointerActive = false;
+  let userInput = false;
 
   function releaseFocus() {
     if (!pointerActive) return;
@@ -70,10 +71,14 @@
   max={end}
   step={stepper}
   onValueChange={() => {
-    dragging = true;
+    // Also fires for programmatic changes (settings loaded from the document,
+    // string -> number coercion) with no matching commit, which left the label
+    // stuck showing the number. Only react to real user input.
+    if (userInput) dragging = true;
   }}
   onValueCommit={() => {
     dragging = false;
+    userInput = false;
   }}
 >
   {#snippet child({ props })}
@@ -81,7 +86,11 @@
       {...props}
       class="range"
       bind:this={rangeEl}
-      onpointerdowncapture={() => (pointerActive = true)}
+      onpointerdowncapture={() => {
+        pointerActive = true;
+        userInput = true;
+      }}
+      onkeydowncapture={() => (userInput = true)}
     >
       <!-- Invisible spacer that defines the container's natural height -->
       <p class="pseudo">{value}</p>

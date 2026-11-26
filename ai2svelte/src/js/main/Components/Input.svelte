@@ -96,12 +96,12 @@
     flex-direction: column;
     padding: var(--space-s);
     gap: var(--space-2xs);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     flex-grow: 1;
     transition: 0.2s ease;
-    background-color: var(--color-primary);
+    background-color: var(--color-control);
     border: unset;
-    box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+    box-shadow: inset 0 0 0 1px var(--color-border);
     width: 100%;
   }
 

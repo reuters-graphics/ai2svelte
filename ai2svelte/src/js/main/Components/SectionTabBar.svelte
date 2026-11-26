@@ -21,18 +21,19 @@
 </script>
 
 <div class="section">
-  <Selector {labels} bind:value={activeTab} {tooltipDescription} />
+  <div class="title-tabs">
+    <Selector {labels} bind:value={activeTab} {tooltipDescription} />
+  </div>
 
   {#if formats}
     <Selector
       labels={formats}
       bind:value={activeFormat}
       tooltipDescription={formatTooltipDescription}
+      toggleOnTap
     />
   {/if}
 </div>
-
-<hr />
 
 <style lang="scss">
   @use "../styles/variables.scss" as *;
@@ -40,7 +41,19 @@
   .section {
     display: flex;
     flex-direction: row;
+    align-items: center;
     justify-content: space-between;
     width: 100%;
+  }
+
+  /* same type style as SectionTitle's title */
+  .title-tabs {
+    padding-left: 0.25rem;
+  }
+
+  .title-tabs :global(.radio-button) {
+    line-height: 50%;
+    font-weight: 600;
+    letter-spacing: 0.1rem;
   }
 </style>

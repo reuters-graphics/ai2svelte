@@ -6,12 +6,14 @@
     labels?: Array<string>;
     activeValue?: string;
     tooltipDescription?: Array<string>;
+    toggleOnTap?: boolean;
   }
 
   let {
     title = "title",
     labels,
     tooltipDescription,
+    toggleOnTap = false,
     activeValue = $bindable(),
   }: Props = $props();
 </script>
@@ -20,7 +22,12 @@
   <p class="title">{title}</p>
 
   {#if labels}
-    <Selector {labels} bind:value={activeValue} {tooltipDescription} />
+    <Selector
+      {labels}
+      bind:value={activeValue}
+      {tooltipDescription}
+      {toggleOnTap}
+    />
   {/if}
 </div>
 
@@ -40,7 +47,10 @@
     text-transform: uppercase;
     font-size: var(--font-size-lg);
     letter-spacing: calc(1rem * 0.1);
-    font-weight: 500;
+    font-weight: 600;
     user-select: none;
+    padding-left: 0.25rem;
+    line-height: 50%;
+    opacity: 0.3;
   }
 </style>

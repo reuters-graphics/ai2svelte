@@ -88,9 +88,9 @@
   @use "../styles/variables.scss" as *;
 
   .card {
-    border: unset;
-    border-radius: var(--radius-lg);
-    padding: var(--space-s);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-m);
     position: relative;
     width: 100%;
     cursor: pointer;
@@ -107,15 +107,45 @@
     @include animation-default;
   }
 
+  /* A 3px outline built from text-shadows. -webkit-text-stroke draws long
+     miter spikes on sharp glyphs, and CEP's Chromium 99 ignores paint-order
+     on HTML text, so the stroke would also eat into the fill. */
   .card-title {
+    width: fit-content;
+    white-space: nowrap;
+    margin: 0 0 4px;
     font-family: "Geist Mono";
     font-size: var(--font-size-sm);
     font-weight: 500;
-    color: var(--color-white);
+    color: white;
     text-align: left;
+    line-height: 1;
     text-transform: uppercase;
-    filter: drop-shadow(0px 0px 1px rgba(0, 0, 0, 0.8))
-      drop-shadow(0px 0px 1px rgba(0, 0, 0, 0.8));
+    text-shadow:
+      1.5px 0px 0 #000,
+      1.39px 0.57px 0 #000,
+      1.06px 1.06px 0 #000,
+      0.57px 1.39px 0 #000,
+      0px 1.5px 0 #000,
+      -0.57px 1.39px 0 #000,
+      -1.06px 1.06px 0 #000,
+      -1.39px 0.57px 0 #000,
+      -1.5px 0px 0 #000,
+      -1.39px -0.57px 0 #000,
+      -1.06px -1.06px 0 #000,
+      -0.57px -1.39px 0 #000,
+      0px -1.5px 0 #000,
+      0.57px -1.39px 0 #000,
+      1.06px -1.06px 0 #000,
+      1.39px -0.57px 0 #000,
+      1px 0px 0 #000,
+      0.71px 0.71px 0 #000,
+      0px 1px 0 #000,
+      -0.71px 0.71px 0 #000,
+      -1px 0px 0 #000,
+      -0.71px -0.71px 0 #000,
+      0px -1px 0 #000,
+      0.71px -0.71px 0 #000;
   }
 
   .card-pseudo-specimen {
