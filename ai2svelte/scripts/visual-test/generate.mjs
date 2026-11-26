@@ -44,6 +44,8 @@ const translationWrapperTemplate = readFileSync(
 const serverScript = path.join(rootDir, "src/server.cjs");
 const generatedWorkDir = path.join(__dirname, ".output");
 mkdirSync(generatedWorkDir, { recursive: true });
+const testResultsPath = path.join(generatedWorkDir, "results.json");
+if (existsSync(testResultsPath)) rmSync(testResultsPath);
 
 // optional names: `pnpm test:visual:generate presets layers` runs just those
 const only = process.argv.slice(2);

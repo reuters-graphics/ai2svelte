@@ -3,48 +3,353 @@
   <head>
     <title>Visual test preview</title>
     <style>
-      body { margin: 0; font: 13px system-ui, sans-serif; }
-      header { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ccc; position: sticky; top: 0; background: #fff; }
-      iframe { border: 0; display: block; height: calc(100vh - 42px); }
-      #frame { background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        height: 100vh;
+        margin: 0;
+        font:
+          13px/1.45 system-ui,
+          sans-serif;
+        color: #222;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        min-height: 44px;
+        padding: 8px 12px;
+        border-bottom: 1px solid #ccc;
+        background: #fff;
+      }
+      #width {
+        width: min(240px, 24vw);
+      }
+      #workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 320px;
+        height: calc(100vh - 44px);
+        min-height: 0;
+      }
+      #frame {
+        min-width: 0;
+        overflow: auto;
+        background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 16px
+          16px;
+      }
+      iframe {
+        border: 0;
+        display: block;
+        height: 100%;
+      }
+      aside {
+        overflow-y: auto;
+        border-left: 1px solid #ccc;
+        padding: 20px;
+        background: #fafafa;
+      }
+      h1 {
+        margin: 0 0 16px;
+        font-size: 18px;
+        overflow-wrap: anywhere;
+      }
+      h2 {
+        margin: 22px 0 6px;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #555;
+      }
+      p {
+        margin: 0;
+      }
+      ul {
+        margin: 8px 0 0;
+        padding-left: 18px;
+      }
+      li + li {
+        margin-top: 6px;
+      }
+      #status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: #eee;
+        font-weight: 650;
+      }
+      #status::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        content: "";
+      }
+      #status[data-state="pass"] {
+        color: #16703b;
+        background: #e4f4e9;
+      }
+      #status[data-state="fail"] {
+        color: #a12525;
+        background: #fde9e7;
+      }
+      #status[data-state="flaky"] {
+        color: #8a5700;
+        background: #fff1cf;
+      }
+      #status[data-state="skipped"],
+      #status[data-state="unavailable"] {
+        color: #555;
+        background: #eee;
+      }
+      #run-time,
+      #status-detail {
+        margin-top: 8px;
+        color: #666;
+        font-size: 12px;
+      }
+      #status-detail {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #baseline {
+        margin-top: 8px;
+        color: #666;
+        font-size: 12px;
+      }
+      @media (max-width: 760px) {
+        body {
+          height: auto;
+          min-height: 100vh;
+        }
+        #workspace {
+          display: flex;
+          flex-direction: column;
+          height: auto;
+          min-height: calc(100vh - 44px);
+        }
+        #frame {
+          min-height: 55vh;
+        }
+        iframe {
+          height: 55vh;
+        }
+        aside {
+          border-top: 1px solid #ccc;
+          border-left: 0;
+        }
+      }
     </style>
   </head>
   <body>
     <header>
       <select id="fixture"></select>
-      <input id="width" type="range" min="320" max="1600" step="1" value="800" />
+      <input
+        id="width"
+        type="range"
+        min="320"
+        max="1600"
+        step="1"
+        value="800"
+      />
       <output id="widthOut">800px</output>
       <label><input id="debug" type="checkbox" /> debug</label>
       <a id="open" target="_blank">open alone</a>
     </header>
-    <div id="frame"><iframe id="view"></iframe></div>
+    <main id="workspace">
+      <div id="frame"><iframe id="view"></iframe></div>
+      <aside aria-live="polite">
+        <h1 id="fixture-title"></h1>
+        <span id="status" data-state="unavailable">Checking test result</span>
+        <p id="run-time"></p>
+        <p id="status-detail"></p>
+        <h2>Objective</h2>
+        <p id="objective"></p>
+        <h2>What to look for</h2>
+        <ul id="look-for"></ul>
+        <p id="baseline"></p>
+      </aside>
+    </main>
     <script type="module">
       // Renders the bundles `pnpm test:visual:generate` left in .output.
       // Drag the width to step through the artboard breakpoints.
+      const fixtureSelect = document.querySelector("#fixture");
+      const widthInput = document.querySelector("#width");
+      const widthOutput = document.querySelector("#widthOut");
+      const debugInput = document.querySelector("#debug");
+      const view = document.querySelector("#view");
+      const openLink = document.querySelector("#open");
+      const title = document.querySelector("#fixture-title");
+      const status = document.querySelector("#status");
+      const runTime = document.querySelector("#run-time");
+      const statusDetail = document.querySelector("#status-detail");
+      const objective = document.querySelector("#objective");
+      const lookFor = document.querySelector("#look-for");
+      const baselineNote = document.querySelector("#baseline");
       const fixtures = await (await fetch("./fixtures.json")).json();
       const params = new URLSearchParams(location.search);
       // multiple-export fixtures list one entry per component
       const views = fixtures.flatMap((f) =>
-        f.files ? f.files.map((file) => ({ ...f, label: `${f.name}/${file}`, bundle: `bundle-${file}.js` }))
-                : [{ ...f, label: f.name, bundle: "bundle.js" }],
+        f.files
+          ? f.files.map((file) => ({
+              ...f,
+              file,
+              label: `${f.name}/${file}`,
+              bundle: `bundle-${file}.js`,
+            }))
+          : [{ ...f, label: f.name, bundle: "bundle.js" }],
       );
-      fixture.innerHTML = views.map((v) => `<option>${v.label}</option>`).join("");
-      fixture.value = params.get("fixture") || views[0].label;
-      width.value = params.get("width") || 800;
-      debug.checked = params.has("debug");
+      for (const item of views) {
+        const option = document.createElement("option");
+        option.value = option.textContent = item.label;
+        fixtureSelect.append(option);
+      }
+      fixtureSelect.value = params.get("fixture") || views[0].label;
+      widthInput.value = params.get("width") || 800;
+      debugInput.checked = params.has("debug");
+
+      function matchingTests(report, item) {
+        const titles = [];
+        function visit(suites) {
+          for (const suite of suites || []) {
+            for (const spec of suite.specs || []) {
+              const isSelectedVisual = item.file
+                ? spec.title === `visual: ${item.label}`
+                : spec.title === `visual: ${item.name}` ||
+                  spec.title.startsWith(`${item.name}: generated component `);
+              const isSharedMultiExportCheck =
+                item.file &&
+                spec.title ===
+                  `visual: ${item.name} writes one .svelte per layer number`;
+              if (isSelectedVisual || isSharedMultiExportCheck) {
+                for (const test of spec.tests || []) {
+                  titles.push({
+                    title: spec.title,
+                    status: test.status,
+                    results: test.results || [],
+                    expectedStatus: test.expectedStatus,
+                  });
+                }
+              }
+            }
+            visit(suite.suites);
+          }
+        }
+        visit(report.suites);
+        return titles;
+      }
+
+      async function showTestStatus(item) {
+        status.dataset.state = "unavailable";
+        status.textContent = "Loading latest result";
+        runTime.textContent = "";
+        statusDetail.textContent = "";
+        try {
+          const response = await fetch("./.output/results.json");
+          if (response.status === 404) {
+            status.dataset.state = "unavailable";
+            status.textContent = "Not run yet";
+            statusDetail.textContent =
+              "Run pnpm test:visual to record pass/fail results.";
+            return;
+          }
+          if (!response.ok)
+            throw new Error(`Could not load test report (${response.status}).`);
+          const report = await response.json();
+          const tests = matchingTests(report, item);
+          if (!tests.length) {
+            status.dataset.state = "unavailable";
+            status.textContent = "Not included in latest run";
+            statusDetail.textContent =
+              "This fixture has no result in the latest Playwright report.";
+          } else {
+            const states = tests.map((test) => {
+              if (test.status === "unexpected") return "fail";
+              if (test.status === "flaky") return "flaky";
+              if (test.status === "skipped") return "skipped";
+              if (test.status === "expected") return "pass";
+              const latest = test.results.at(-1);
+              if (
+                latest?.status === "passed" &&
+                test.expectedStatus === "passed"
+              )
+                return "pass";
+              if (latest?.status === "skipped") return "skipped";
+              return "fail";
+            });
+            const state = states.includes("fail")
+              ? "fail"
+              : states.includes("flaky")
+                ? "flaky"
+                : states.includes("skipped")
+                  ? "skipped"
+                  : "pass";
+            status.dataset.state = state;
+            status.textContent =
+              state === "pass"
+                ? "PASS"
+                : state === "fail"
+                  ? "FAIL"
+                  : state === "flaky"
+                    ? "FLAKY"
+                    : "SKIPPED";
+            if (state === "fail") {
+              const failedTest = tests.find(
+                (test) => test.status === "unexpected",
+              );
+              const error = failedTest?.results.at(-1)?.errors?.[0]?.message;
+              statusDetail.textContent =
+                error ||
+                "One or more automated checks failed; inspect the Playwright output for details.";
+            } else if (state === "flaky") {
+              statusDetail.textContent =
+                "Passed after a retry. Investigate intermittent rendering or timing.";
+            }
+          }
+          const timestamp = report.stats?.startTime;
+          if (timestamp)
+            runTime.textContent = `Latest run: ${new Date(timestamp).toLocaleString()}`;
+        } catch (error) {
+          status.dataset.state = "unavailable";
+          status.textContent = "Status unavailable";
+          statusDetail.textContent = error.message;
+        }
+      }
 
       function render() {
-        const f = views.find((x) => x.label === fixture.value);
+        const f = views.find((x) => x.label === fixtureSelect.value);
         const dir = `/scripts/visual-test/.output/${f.name}`;
-        const src = `harness.html?bundle=${dir}/${f.bundle}&assetsPath=${dir}&width=${width.value}${debug.checked ? "&debug=1" : ""}`;
-        view.src = open.href = src;
-        view.style.width = +width.value + 16 + "px";
-        widthOut.value = width.value + "px";
-        history.replaceState(null, "", `?fixture=${f.label}&width=${width.value}${debug.checked ? "&debug" : ""}`);
+        const src = `harness.html?bundle=${dir}/${f.bundle}&assetsPath=${dir}&width=${widthInput.value}${debugInput.checked ? "&debug=1" : ""}`;
+        view.src = openLink.href = src;
+        view.style.width = +widthInput.value + 16 + "px";
+        widthOutput.value = widthInput.value + "px";
+        title.textContent = f.label;
+        objective.textContent =
+          f.objective || "No objective has been documented for this fixture.";
+        lookFor.replaceChildren(
+          ...(f.lookFor || []).map((text) => {
+            const item = document.createElement("li");
+            item.textContent = text;
+            return item;
+          }),
+        );
+        baselineNote.textContent = f.baseline
+          ? `Compared with the ${f.baseline} baseline.`
+          : "Compared with the committed screenshot baseline.";
+        history.replaceState(
+          null,
+          "",
+          `?fixture=${f.label}&width=${widthInput.value}${debugInput.checked ? "&debug" : ""}`,
+        );
+        showTestStatus(f);
       }
-      fixture.onchange = debug.onchange = render;
-      width.onchange = render; // reload on release, not every pixel
-      width.oninput = () => (widthOut.value = width.value + "px");
+      fixtureSelect.onchange = debugInput.onchange = render;
+      widthInput.onchange = render; // reload on release, not every pixel
+      widthInput.oninput = () => (widthOutput.value = widthInput.value + "px");
       render();
     </script>
   </body>
+</html>

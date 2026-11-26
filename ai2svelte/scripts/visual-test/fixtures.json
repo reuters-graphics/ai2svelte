@@ -1,11 +1,21 @@
 [
   {
     "name": "preview-dev",
-    "aiPath": "scripts/visual-test/fixtures/preview-dev.ai"
+    "aiPath": "scripts/visual-test/fixtures/preview-dev.ai",
+    "objective": "Check the standard responsive raster export across all five artboard breakpoints.",
+    "lookFor": [
+      "The active artboard matches the selected width.",
+      "Images, text, and vector details render without clipping or unexpected gaps."
+    ]
   },
   {
     "name": "preview-dev-svg",
     "aiPath": "scripts/visual-test/fixtures/preview-dev.ai",
+    "objective": "Check SVG image export with embedded images and an explicit white artboard background.",
+    "lookFor": [
+      "Vector content stays crisp and embedded images appear.",
+      "The white background is preserved at every breakpoint."
+    ],
     "settings": {
       "image_format": "svg",
       "svg_embed_images": true,
@@ -15,6 +25,11 @@
   {
     "name": "preview-dev-chunked",
     "aiPath": "scripts/visual-test/fixtures/preview-dev.ai",
+    "objective": "Check that chunked raster exports look like the standard export and load only visible tiles.",
+    "lookFor": [
+      "No seams, shifts, or missing tiles compared with preview-dev.",
+      "Only tiles visible at the selected breakpoint are requested."
+    ],
     "settings": {
       "image_chunk_width": 512,
       "image_chunk_height": 512
@@ -24,6 +39,11 @@
   {
     "name": "multi-export",
     "aiPath": "scripts/visual-test/fixtures/multi-export.ai",
+    "objective": "Check that numbered layers export as three distinct Svelte components.",
+    "lookFor": [
+      "Each component shows the intended step and shared base artwork.",
+      "No component is missing, duplicated, or mixed with another step."
+    ],
     "settings": {
       "project_name": "multi{1,3}step"
     },
@@ -32,12 +52,22 @@
   {
     "name": "presets",
     "aiPath": "scripts/visual-test/fixtures/presets.ai",
+    "objective": "Check the shadow and animation presets, custom SCSS, and missing-style fallback.",
+    "lookFor": [
+      "Preset effects and custom styling render as expected.",
+      "Animations are frozen at a consistent frame for comparison."
+    ],
     "cssPath": "styles/presets.scss",
     "freezeAnimations": true
   },
   {
     "name": "layers",
     "aiPath": "scripts/visual-test/fixtures/layers.ai",
+    "objective": "Check layer-type conversion, note-derived data attributes, font mapping, and fetch priority.",
+    "lookFor": [
+      "Tagged attributes are present and the hidden layer is absent.",
+      "Raster, vector, HTML, and text layers render in the expected artboard."
+    ],
     "cssPath": "styles/layers.scss",
     "fontsConfig": {
       "ArialMT": "'Fixture Sans', Arial, sans-serif"
@@ -64,6 +94,11 @@
   {
     "name": "translations",
     "aiPath": "scripts/visual-test/fixtures/layers.ai",
+    "objective": "Check translated text, safe fallback, inline styles, and right-to-left language handling.",
+    "lookFor": [
+      "French and Arabic translations switch correctly; missing text falls back to source.",
+      "Markup-like translation text is rendered as text, not executable markup."
+    ],
     "translationHarness": true,
     "translationFixture": {
       "sourceText": "Layers fixture",
@@ -85,6 +120,11 @@
   {
     "name": "translations-disabled",
     "aiPath": "scripts/visual-test/fixtures/layers.ai",
+    "objective": "Check that disabling translations keeps output source-only, even when a language is selected.",
+    "lookFor": [
+      "No translation runtime is emitted.",
+      "The source text remains visible and no translated paragraphs appear."
+    ],
     "translationHarness": true,
     "translationFixture": {
       "sourceText": "Layers fixture",
@@ -107,6 +147,11 @@
   {
     "name": "translations-stale",
     "aiPath": "scripts/visual-test/fixtures/layers.ai",
+    "objective": "Check that legacy review-marker data does not prevent valid translations from rendering.",
+    "lookFor": [
+      "Selecting French displays the fixture translation.",
+      "The source-language text remains available as the fallback."
+    ],
     "translationHarness": true,
     "translationFixture": {
       "sourceText": "Layers fixture",
@@ -129,6 +174,11 @@
   {
     "name": "translations-source-language",
     "aiPath": "scripts/visual-test/fixtures/layers.ai",
+    "objective": "Check translation behavior when French is the source language.",
+    "lookFor": [
+      "French uses the source text rather than an old saved French translation.",
+      "Other translated languages still render and missing translations fall back safely."
+    ],
     "translationHarness": true,
     "translationFixture": {
       "sourceText": "Layers fixture",
@@ -148,6 +198,11 @@
   {
     "name": "layers-settings",
     "aiPath": "scripts/visual-test/fixtures/layers.ai",
+    "objective": "Check that a combination of export settings is honored, including text-as-image and namespacing.",
+    "lookFor": [
+      "The namespaced image-description element is present.",
+      "Transparency, link, overflow, lazy-loading, and resizer options behave as configured."
+    ],
     "settings": {
       "image_format": "png",
       "png_transparent": true,

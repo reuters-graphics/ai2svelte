@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks that styles (shadow, animation, custom CSS) and settings saved by an
-// export survive closing and reopening the document, however that happens.
+// Checks that styles, settings and the cleanup manifest survive closing and
+// reopening the document, including saves after deleting a tracked output.
 // Drives real Illustrator: local-only, needs `pnpm build` first
 // (dist/cep/jsx/index.js). Quits and relaunches Illustrator for the quit cases
 // (--skip-quit to skip them). Refuses to run with documents open.
@@ -10,12 +10,14 @@
 // XMP styleText and the .svelte output -> export again from the reloaded
 // styleText -> close with save -> reopen -> check again.
 import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -48,6 +50,7 @@ const osa = (s) =>
     { encoding: "utf8" },
   ).trim();
 const sleep = (s) => execFileSync("sleep", [String(s)]);
+let expectedManifest = { schemaVersion: 1, files: [] };
 function jsx(body) {
   const f = path.join(WORK, "step.jsx");
   writeFileSync(
@@ -83,6 +86,7 @@ if (docCount() !== 0) {
 
 // ---------- steps ----------
 function create(file) {
+  expectedManifest = { schemaVersion: 1, files: [] };
   return jsx(`
     var doc = app.documents.add(DocumentColorSpace.RGB, 800, 600);
     var c = new RGBColor(); c.red = 30; c.green = 120; c.blue = 200;
@@ -123,15 +127,54 @@ function exportFlow(tag, styleText) {
     },
     code: { css: MIXINS + "\n" + styleText, fontsConfig: {} },
   };
-  return jsx(`
+  const result = jsx(`
+    var identity = A.getActiveDocumentIdentity();
+    var previousManifest = A.getExportManifest(identity);
     A.saveAndSnapshotDocument(${JSON.stringify(WORK + "/snap-")});
     var r = A.runAi2Svelte(${JSON.stringify(settings)});
     A.setVariable("ai-settings", ${JSON.stringify(settings.settings)});
     A.setVariable("css-settings", { styleText: ${JSON.stringify(styleText)} });
     A.setVariable("version", { version: "persistence-test" });
     A.setVariable("lastSaved", { time: ${Date.now()} });
-    return JSON.stringify({ errors: r && r.errors });
+    return JSON.stringify({
+      errors: r && r.errors,
+      outputFiles: r && r.outputFiles,
+      previousManifest: previousManifest,
+      documentPath: app.activeDocument.fullName.fsName
+    });
   `);
+  assert.deepEqual(result.errors, [], "Illustrator export failed");
+  assert.ok(result.outputFiles.length, "No tracked outputs returned");
+  const relativeFiles = result.outputFiles.map((file) =>
+    path
+      .relative(path.dirname(result.documentPath), file)
+      .split(path.sep)
+      .join("/"),
+  );
+  assert.ok(
+    relativeFiles.some((file) => file.endsWith(".png")),
+    `No tracked PNG asset: ${JSON.stringify(relativeFiles)}`,
+  );
+  const manifest = {
+    schemaVersion: 1,
+    files: [
+      ...new Set([...(result.previousManifest.files ?? []), ...relativeFiles]),
+    ],
+    lastRunFiles: relativeFiles,
+  };
+  expectedManifest = {
+    schemaVersion: 1,
+    files: [...new Set([...expectedManifest.files, ...relativeFiles])],
+    lastRunFiles: relativeFiles,
+  };
+  assert.equal(
+    jsx(`return JSON.stringify(A.setExportManifest(
+      A.getActiveDocumentIdentity(), ${JSON.stringify(manifest)}
+    ));`),
+    true,
+    "Cleanup manifest could not be saved",
+  );
+  return result;
 }
 
 const dirty = () =>
@@ -162,15 +205,21 @@ function outputOk(file, tag, color = "rebeccapurple") {
 function verify(expectedStyle) {
   const r = jsx(`
     var d = app.activeDocument, css = A.getVariable("css-settings"), ai = A.getVariable("ai-settings"), names = [];
+    var manifest = A.getExportManifest(A.getActiveDocumentIdentity());
     try { d.pathItems.getByName("box"); names.push("box"); } catch (e) {}
     try { d.pathItems.getByName("dot"); names.push("dot"); } catch (e) {}
     try { d.textFrames.getByName("headline"); names.push("headline"); } catch (e) {}
-    return JSON.stringify({ styleText: css && css.styleText, ai: !!(ai && ai.html_output_path), objects: names.join(",") });
+    return JSON.stringify({ styleText: css && css.styleText, ai: !!(ai && ai.html_output_path), objects: names.join(","), manifest: manifest });
   `);
   if (r.styleText !== expectedStyle)
     return `styleText is ${JSON.stringify(r.styleText ?? null).slice(0, 80)}`;
   if (!r.ai) return "ai-settings missing";
   if (r.objects !== "box,dot,headline") return `objects: ${r.objects}`;
+  assert.deepEqual(
+    r.manifest,
+    expectedManifest,
+    "Cleanup manifest changed after reopen",
+  );
   return "";
 }
 
@@ -306,6 +355,104 @@ run("stale revert: reopen V1 -> export V2 -> edit -> Cmd+S", () => {
   const v = verify(v2);
   jsClose("DONOTSAVECHANGES");
   return v;
+});
+
+run("cleanup manifest: selected deletion -> edit -> save -> reopen", () => {
+  const file = path.join(WORK, "cleanup.ai");
+  const style = styleTextFor(create(file));
+  exportFlow("cleanup-old", style);
+  jsClose("DONOTSAVECHANGES");
+  OPENS["app.open"](file);
+  const first = verify(style);
+  if (first) return "after first reopen: " + first;
+  exportFlow("cleanup-new", reloadStyle());
+  jsClose("SAVECHANGES");
+  OPENS["app.open"](file);
+  const second = verify(style);
+  if (second) return "after second reopen: " + second;
+
+  const removed = expectedManifest.files.find(
+    (entry) => entry.startsWith("out-cleanup-old/") && entry.endsWith(".png"),
+  );
+  assert.ok(removed, "No prior PNG available for selected deletion");
+  unlinkSync(path.resolve(path.dirname(file), removed));
+  const current = jsx(
+    `return JSON.stringify(A.getExportManifest(A.getActiveDocumentIdentity()));`,
+  );
+  current.files = current.files.filter((entry) => entry !== removed);
+  expectedManifest = {
+    schemaVersion: 1,
+    files: expectedManifest.files.filter((entry) => entry !== removed),
+    lastRunFiles: expectedManifest.lastRunFiles.filter(
+      (entry) => entry !== removed,
+    ),
+  };
+  assert.equal(
+    jsx(`return JSON.stringify(A.setExportManifest(
+      A.getActiveDocumentIdentity(), ${JSON.stringify(current)}
+    ));`),
+    true,
+    "Cleanup deletion could not be persisted",
+  );
+  dirty();
+  jsx(`app.activeDocument.save(); return "1";`);
+  jsClose("DONOTSAVECHANGES");
+  OPENS["app.open"](file);
+  const afterDeletion = verify(style);
+  assert.equal(existsSync(path.resolve(path.dirname(file), removed)), false);
+  for (const retained of expectedManifest.files) {
+    assert.ok(
+      existsSync(path.resolve(path.dirname(file), retained)),
+      `Unchecked or current output was deleted: ${retained}`,
+    );
+  }
+  jsClose("DONOTSAVECHANGES");
+  return afterDeletion && "after cleanup reopen: " + afterDeletion;
+});
+
+run("cleanup last export: reopen -> delete selected -> save -> reopen", () => {
+  const file = path.join(WORK, "cleanup-last.ai");
+  const style = styleTextFor(create(file));
+  exportFlow("cleanup-last", style);
+  jsClose("DONOTSAVECHANGES");
+  OPENS["app.open"](file);
+  const document = jsx(
+    `return JSON.stringify(A.fetchExportManifestDocument());`,
+  );
+  assert.equal(document.path, file);
+  assert.deepEqual(document.manifest, expectedManifest);
+  const removed = document.manifest.lastRunFiles.find((entry) =>
+    entry.endsWith(".png"),
+  );
+  const retained = document.manifest.lastRunFiles.find((entry) =>
+    entry.endsWith(".svelte"),
+  );
+  assert.ok(removed, "No latest-run PNG available for cleanup");
+  assert.ok(retained, "No latest-run Svelte available to retain");
+  unlinkSync(path.resolve(path.dirname(file), removed));
+  const next = {
+    schemaVersion: 1,
+    files: document.manifest.files.filter((entry) => entry !== removed),
+    lastRunFiles: document.manifest.lastRunFiles.filter(
+      (entry) => entry !== removed,
+    ),
+  };
+  assert.equal(
+    jsx(`return JSON.stringify(A.setExportManifest(
+      ${JSON.stringify(document.identity)}, ${JSON.stringify(next)}
+    ));`),
+    true,
+  );
+  expectedManifest = next;
+  dirty();
+  jsx(`app.activeDocument.save(); return "1";`);
+  jsClose("DONOTSAVECHANGES");
+  OPENS["app.open"](file);
+  const reopened = verify(style);
+  assert.equal(existsSync(path.resolve(path.dirname(file), removed)), false);
+  assert.equal(existsSync(path.resolve(path.dirname(file), retained)), true);
+  jsClose("DONOTSAVECHANGES");
+  return reopened && "after latest-run cleanup reopen: " + reopened;
 });
 
 if (!skipQuit) {
