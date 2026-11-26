@@ -175,6 +175,7 @@ export function main(settingsArg) {
   // raster files the panel post-processes: encodes webp (ExtendScript can't),
   // drops fully transparent tiles, strips alpha from opaque png24s
   let rasterJobs = [];
+  let outputFiles = [];
   let priorityFetches = [];
   let taggedTextLayers = {
     text: {},
@@ -406,6 +407,7 @@ export function main(settingsArg) {
   return {
     missingFontFamilies: missingFontFamilies,
     rasterJobs: rasterJobs,
+    outputFiles: outputFiles,
     errors: errors,
     warnings: warnings,
   };
@@ -1250,8 +1252,8 @@ export function main(settingsArg) {
     });
   }
 
-  // jpg_quality was renamed image_quality (it also drives webp). Old names still
-  // work; the new name wins if both are set.
+  // Generic image settings also drive webp. Old names still work; the new name
+  // wins if both are set.
   // Removed no-op settings are dropped silently so old documents don't warn
   // "unused parameter" on every export. Keep in sync with CLAUDE.md "Removed Settings".
   // The list lives inside the function: main() calls this before a sibling
@@ -1262,6 +1264,11 @@ export function main(settingsArg) {
     if ("jpg_quality" in obj) {
       if (!("image_quality" in obj)) obj.image_quality = obj.jpg_quality;
       delete obj.jpg_quality;
+    }
+    if ("png_transparent" in obj) {
+      if (!("image_transparent" in obj))
+        obj.image_transparent = obj.png_transparent;
+      delete obj.png_transparent;
     }
     for (var i = 0; i < REMOVED_SETTINGS.length; i++) {
       delete obj[REMOVED_SETTINGS[i]];
@@ -4229,7 +4236,7 @@ export function main(settingsArg) {
         var tagName = /.*:(png24|png|webp)/.exec(lyr.name)[1] || "png";
 
         var opts = extend({}, settings, {
-          png_transparent: true,
+          image_transparent: true,
           tagPrefix: tagName,
           noteAttributes: getNoteDataAttributes(getLayerNote(lyr)),
         });
@@ -4494,6 +4501,7 @@ export function main(settingsArg) {
       if (!svgOutput) {
         return ""; // no image was created
       }
+      trackOutputFile(outputPath);
       rewriteSVGFile(outputPath, imgId, settings, pageName, svgNotes);
 
       if (inlineSvg) {
@@ -5105,13 +5113,8 @@ export function main(settingsArg) {
       );
     }
     // only skip empty areas when they'd be transparent anyway; a jpg (or
-    // opaque png) shows the artboard background there
-    var transparent = false;
-    if (format == "webp") {
-      transparent = true;
-    } else if (format != "jpg") {
-      transparent = isTrue(settings.png_transparent);
-    }
+    // opaque png/webp) shows the artboard background there
+    var transparent = format != "jpg" && isTrue(settings.image_transparent);
 
     // Seams (measured in Chromium and WebKit, see #103):
     // - Tiles sit on one shared grid, never trimmed per tile: the browser
@@ -5238,16 +5241,16 @@ export function main(settingsArg) {
       fileType = ExportType.PNG8;
       exportOptions = new ExportOptionsPNG8();
       exportOptions.colorCount = settings.png_number_of_colors;
-      exportOptions.transparency = isTrue(settings.png_transparent);
+      exportOptions.transparency = isTrue(settings.image_transparent);
     } else if (format == "png24") {
       fileType = ExportType.PNG24;
       exportOptions = new ExportOptionsPNG24();
-      exportOptions.transparency = isTrue(settings.png_transparent);
+      exportOptions.transparency = isTrue(settings.image_transparent);
     } else if (format == "webp") {
       // no WebP ExportType: export a PNG24 beside the target; the panel encodes it
       fileType = ExportType.PNG24;
       exportOptions = new ExportOptionsPNG24();
-      exportOptions.transparency = true;
+      exportOptions.transparency = isTrue(settings.image_transparent);
       imgPath = imgPath + ".png";
     } else if (format == "jpg") {
       fileType = ExportType.JPEG;
@@ -5272,6 +5275,11 @@ export function main(settingsArg) {
     }
     try {
       app.activeDocument.exportFile(new File(imgPath), fileType, exportOptions);
+      if (format == "webp") {
+        trackOutputFile(imgPath);
+      } else {
+        trackOutputFile(dest);
+      }
     } finally {
       if (cropRect) {
         ab.artboardRect = origRect;
@@ -6643,9 +6651,18 @@ export function main(settingsArg) {
 
     // write file
     saveTextFile(htmlFileDestination, textForFile);
+    trackOutputFile(htmlFileDestination);
     var svelteFsName = new File(htmlFileDestination).fsName;
     forEach(rasterJobs, function (job) {
       if (!job.svelte) job.svelte = svelteFsName;
     });
+  }
+
+  function trackOutputFile(path) {
+    var filePath = new File(path).fsName;
+    for (var i = 0; i < outputFiles.length; i++) {
+      if (outputFiles[i] == filePath) return;
+    }
+    outputFiles.push(filePath);
   }
 }

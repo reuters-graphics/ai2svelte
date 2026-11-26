@@ -6,6 +6,7 @@ import { csi, evalTS } from "../../__mocks__/bolt";
 import { textPreview } from "../utils/textPreview.svelte";
 import { fetchSettings, saveSettings } from "../utils/utils";
 import { cacheObj, docName, settingsObject } from "../stores";
+import { userPreferences } from "../state.svelte";
 
 vi.mock("../precheck/precheck.js", () => ({
   precheck: vi.fn().mockResolvedValue(undefined),
@@ -17,6 +18,10 @@ vi.mock("../utils/utils", async (importOriginal) => ({
   saveSettings: vi.fn().mockResolvedValue(true),
   readFile: vi.fn(),
   writeFile: vi.fn(),
+  loadUserPreferences: vi.fn(() => {
+    userPreferences.loaded = true;
+    return true;
+  }),
 }));
 
 const inactive = {
@@ -104,6 +109,27 @@ describe("root preview lifecycle", () => {
     await screen.findByText(/Temporary preview/);
     return result;
   }
+
+  it("opens Changes from normal navigation and leaves it available without the old shortcut", async () => {
+    render(Main);
+    await waitFor(() => expect(fetchSettings).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("tab", { name: "Changes" }));
+    expect(
+      screen.getByRole("button", { name: "Reset file metadata" }),
+    ).toBeInTheDocument();
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "i",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+  });
 
   it("does not reload source settings or rows on a preview activation or save on unload", async () => {
     const result = await enterPreview();

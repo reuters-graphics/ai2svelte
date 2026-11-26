@@ -328,9 +328,11 @@ async function finish(
   data: ImageData,
   opaque: boolean,
   encode: Encode,
+  outputFiles: string[],
 ) {
   if (job.format === "webp") {
     fs.writeFileSync(job.dest, await encode(data, job.quality));
+    outputFiles.push(job.dest);
     fs.unlinkSync(job.src);
   } else if (job.format === "png24" && opaque) {
     // ponytail: png (8-bit) keeps its palette transparency; it's cheap to decode
@@ -358,6 +360,7 @@ export async function processRasterJobs(
   onProgress?: (done: number, total: number, title: string) => unknown,
 ) {
   const failed: RasterJob[] = [];
+  const outputFiles: string[] = [];
   let converted = 0;
   let droppedTiles = 0;
   let keptAsPng = 0;
@@ -376,6 +379,7 @@ export async function processRasterJobs(
     const png = job.dest.replace(/\.webp$/i, "") + ".png";
     if (job.keptAsPng || !fs.existsSync(job.src)) return job;
     fs.renameSync(job.src, png);
+    outputFiles.push(png);
     relink(job, fileName(job.dest), fileName(png));
     return { ...job, src: png, keptAsPng: true };
   };
@@ -439,7 +443,7 @@ export async function processRasterJobs(
           return;
         }
       }
-      await finish(job, data, opaque, encode);
+      await finish(job, data, opaque, encode, outputFiles);
       succeeded(job);
     } catch (error) {
       console.error(
@@ -480,7 +484,13 @@ export async function processRasterJobs(
     const t = [...tiles.values()].find((t) => t.jobs.includes(job));
     if (t && !t.clear) {
       try {
-        await finish(job, await decode(job.src), false, encodeOnMainThread);
+        await finish(
+          job,
+          await decode(job.src),
+          false,
+          encodeOnMainThread,
+          outputFiles,
+        );
         succeeded(job);
       } catch (error) {
         console.error(
@@ -511,5 +521,11 @@ export async function processRasterJobs(
     for (const [from, to] of swaps) text = relinkImage(text, from, to);
     fs.writeFileSync(svelte, text);
   }
-  return { failed, converted, dropped: droppedTiles, keptAsPng };
+  return {
+    failed,
+    converted,
+    dropped: droppedTiles,
+    keptAsPng,
+    outputFiles: [...new Set(outputFiles)],
+  };
 }

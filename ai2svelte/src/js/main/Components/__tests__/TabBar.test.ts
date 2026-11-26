@@ -4,24 +4,20 @@ import userEvent from "@testing-library/user-event";
 import TabBar from "../TabBar.svelte";
 
 describe("TabBar", () => {
-  it("renders the four static tab buttons", () => {
+  it("renders all five tab buttons without requiring a shortcut", () => {
     render(TabBar, { activeLabel: "HOME" });
     expect(screen.getByRole("tab", { name: "Home" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Styles" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Changes" })).toBeInTheDocument();
   });
 
-  it("does not render the Inspect tab when inspectMode is false", () => {
-    render(TabBar, { activeLabel: "HOME", inspectMode: false });
-    expect(
-      screen.queryByRole("tab", { name: "Inspect" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders the Inspect tab when inspectMode is true", () => {
-    render(TabBar, { activeLabel: "HOME", inspectMode: true });
-    expect(screen.getByRole("tab", { name: "Inspect" })).toBeInTheDocument();
+  it("opens Changes through normal tab navigation", async () => {
+    render(TabBar, { activeLabel: "HOME" });
+    const changesTab = screen.getByRole("tab", { name: "Changes" });
+    await userEvent.click(changesTab);
+    expect(changesTab).toHaveAttribute("data-state", "active");
   });
 
   it('has role="tablist" on the tab container', () => {

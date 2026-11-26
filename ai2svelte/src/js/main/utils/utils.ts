@@ -7,7 +7,7 @@ import { csi, evalTS } from "../../lib/utils/bolt";
 import { currentBackdrop } from "../stores";
 import config from "../../../../cep.config";
 import JSON5 from "json5";
-import { userData } from "../state.svelte";
+import { userData, userPreferences } from "../state.svelte";
 import {
   settingsObject,
   savedSettings,
@@ -187,6 +187,49 @@ export function writeFile(fileName: string, data: unknown): boolean {
   }
 }
 
+export function loadUserPreferences(): boolean {
+  if (!window.cep) return false;
+  if (userPreferences.loaded) return true;
+  try {
+    const filePath = resolveUserDataFilePath("user-settings.json");
+    if (!filePath) return false;
+    const saved = readFile("user-settings.json") as Partial<
+      typeof userData
+    > | null;
+    if (saved === null) {
+      if (fs.existsSync(filePath)) return false;
+      if (!writeFile("user-settings.json", userData)) return false;
+    } else {
+      if (
+        typeof saved !== "object" ||
+        Array.isArray(saved) ||
+        (saved.accentColor !== undefined &&
+          typeof saved.accentColor !== "string") ||
+        (saved.theme !== undefined && typeof saved.theme !== "string") ||
+        (saved.fontsConfig !== undefined &&
+          (!saved.fontsConfig ||
+            typeof saved.fontsConfig !== "object" ||
+            Array.isArray(saved.fontsConfig) ||
+            !Object.values(saved.fontsConfig).every(
+              (value) => typeof value === "string",
+            )))
+      ) {
+        throw new Error("Saved user preferences are invalid.");
+      }
+      if (saved.accentColor !== undefined)
+        userData.accentColor = saved.accentColor;
+      if (saved.theme !== undefined) userData.theme = saved.theme;
+      if (saved.fontsConfig !== undefined)
+        userData.fontsConfig = saved.fontsConfig;
+    }
+    userPreferences.loaded = true;
+    return true;
+  } catch (error) {
+    console.error("[ai2svelte] Couldn't load user preferences:", error);
+    return false;
+  }
+}
+
 /**
  * Fetches plugin settings from the Illustrator document,
  * updates the corresponding Svelte stores, and loads user preferences.
@@ -214,6 +257,12 @@ export function compareVersions(v1: string, v2: string) {
 export async function dropStaleSettings(
   settings: SettingsObject,
 ): Promise<SettingsObject> {
+  if ("png_transparent" in settings) {
+    settings = { ...settings };
+    if (!("image_transparent" in settings))
+      settings.image_transparent = settings.png_transparent;
+    delete settings.png_transparent;
+  }
   if (!("use_lazy_loader" in settings)) return settings;
   const saved = (await evalTS("getVariable", "version")) as {
     version?: string;
@@ -236,18 +285,7 @@ export function settingsEqual(a: SettingsObject, b: SettingsObject): boolean {
 }
 
 export async function fetchSettings(): Promise<void> {
-  const userSettings = readFile("user-settings.json") as Record<
-    string,
-    string
-  > | null;
-  if (userSettings && Object.keys(userSettings).length !== 0) {
-    userData.theme = userSettings.theme;
-    userData.accentColor = userSettings.accentColor;
-    userData.fontsConfig =
-      (userSettings.fontsConfig as unknown as { [key: string]: string }) || {};
-  } else {
-    writeFile("user-settings.json", userData);
-  }
+  loadUserPreferences();
 
   const fetchedSettings = await dropStaleSettings(
     (await evalTS("getVariable", "ai-settings")) as SettingsObject,
@@ -290,18 +328,7 @@ export async function fetchSettings(): Promise<void> {
  * Does not update the active settingsObject/styles stores.
  */
 export async function fetchSavedSettings(): Promise<void> {
-  const userSettings = readFile("user-settings.json") as Record<
-    string,
-    string
-  > | null;
-  if (userSettings && Object.keys(userSettings).length !== 0) {
-    userData.theme = userSettings.theme;
-    userData.accentColor = userSettings.accentColor;
-    userData.fontsConfig =
-      (userSettings.fontsConfig as unknown as { [key: string]: string }) || {};
-  } else {
-    writeFile("user-settings.json", userData);
-  }
+  loadUserPreferences();
 
   const fetchedSettings = await dropStaleSettings(
     (await evalTS("getVariable", "ai-settings")) as SettingsObject,

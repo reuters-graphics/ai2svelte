@@ -103,10 +103,10 @@ export let aiSettingsTokens = [
     inputType: "text",
   },
   {
-    label: "png_transparent",
+    label: "image_transparent",
     type: "variable",
-    info: "Options: true, false",
-    default: "true",
+    info: "Transparent PNG/PNG24/WebP backgrounds. Options: true, false",
+    default: "false",
     inputType: "select",
     options: ["true", "false"],
   },

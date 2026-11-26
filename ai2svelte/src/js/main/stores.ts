@@ -40,6 +40,20 @@ export const updateInProgress: Writable<boolean> = writable(false);
 
 export const ai2svelteInProgress: Writable<boolean> = writable(false);
 
+export const trackedExportFiles: Writable<string[]> = writable([]);
+
+export const trackedExportDocument: Writable<{
+  identity: string;
+  path: string;
+} | null> = writable(null);
+
+export const unusedExportFiles: Writable<string[]> = writable([]);
+
+export const unusedExportDocument: Writable<{
+  identity: string;
+  path: string;
+} | null> = writable(null);
+
 export const userTheme: Writable<string> = writable("dark");
 
 export const currentBackdrop: Writable<number> = writable(2);

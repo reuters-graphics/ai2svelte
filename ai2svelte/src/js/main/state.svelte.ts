@@ -16,6 +16,8 @@ export const userData = $state({
   } as { [key: string]: string },
 });
 
+export const userPreferences = $state({ loaded: false });
+
 // Session-only: whether a newer release is available. Not persisted —
 // dismissing the update ticker only lasts for the current panel session.
 export const updateStatus = $state({

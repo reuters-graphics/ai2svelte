@@ -11,7 +11,7 @@ export let defaultSettings = {
   image_output_path: "ai2html-output/",
   image_source_path: "",
   image_alt_text: "", // Generally, use alt_text instead
-  png_transparent: true,
+  image_transparent: false,
   png_number_of_colors: 256, // Number of colors in 8-bit PNG image (1-256)
   image_quality: 90,
   center_html_output: true,
@@ -45,7 +45,7 @@ export let placeholderSettings = {
   html_output_path: "../src/lib/ai2svelte/",
   image_output_path: "../../statics/images/graphics/",
   image_source_path: "images/graphics/",
-  png_transparent: "yes",
+  image_transparent: false,
   png_number_of_colors: 256,
   image_quality: 90,
   inline_svg: "true",

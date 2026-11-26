@@ -52,7 +52,11 @@ describe("precheck 1.0.10 migration (upgrade from 1.0.9)", () => {
     };
     await precheck();
     expect(files["user-profiles.json"]).toEqual({
-      default: { image_quality: 70, image_format: "png" },
+      default: {
+        image_quality: 70,
+        image_format: "png",
+        image_transparent: false,
+      },
       other: { image_quality: 90 }, // existing image_quality wins
     });
   });
@@ -67,12 +71,75 @@ describe("precheck 1.0.10 migration (upgrade from 1.0.9)", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
+  it("renames png_transparent in every profile even after earlier 1.0.10 migrations", async () => {
+    files[".flags.json"] = {
+      ...oldFlags(),
+      "1.0.10": {
+        renamedJpgQuality: true,
+        migratedWebpDefault: true,
+        addedTransformBox: true,
+      },
+    };
+    files["user-profiles.json"] = {
+      default: { png_transparent: "no", image_format: "webp" },
+      transparent: { png_transparent: true },
+      both: { png_transparent: true, image_transparent: false },
+      empty: null,
+    };
+
+    await precheck();
+
+    expect(files["user-profiles.json"]).toEqual({
+      default: { image_transparent: false, image_format: "webp" },
+      transparent: { image_transparent: true },
+      both: { image_transparent: false },
+      empty: null,
+    });
+    expect(files[".flags.json"]["1.0.10"].renamedPngTransparent).toBe(true);
+    const after = structuredClone(files);
+    await precheck();
+    expect(files).toEqual(after);
+  });
+
   it("switches jpg -> webp on accept", async () => {
     files[".flags.json"] = oldFlags();
     files["user-profiles.json"] = { default: { image_format: "jpg" } };
     await precheck();
     expect(files["user-profiles.json"].default.image_format).toBe("webp");
   });
+
+  it.each([true, "yes", undefined])(
+    "sets only the default profile's transparency to false (was %s)",
+    async (value) => {
+      files[".flags.json"] = {
+        ...oldFlags(),
+        "1.0.10": {
+          renamedJpgQuality: true,
+          renamedPngTransparent: true,
+          migratedWebpDefault: true,
+          addedTransformBox: true,
+        },
+      };
+      files["user-profiles.json"] = {
+        default: { image_format: "webp", image_transparent: value },
+        work: { image_transparent: true },
+      };
+
+      await precheck();
+
+      expect(files["user-profiles.json"]).toEqual({
+        default: { image_format: "webp", image_transparent: false },
+        work: { image_transparent: true },
+      });
+      expect(files[".flags.json"]["1.0.10"].migratedOpaqueImageDefault).toBe(
+        true,
+      );
+
+      files["user-profiles.json"].default.image_transparent = true;
+      await precheck();
+      expect(files["user-profiles.json"].default.image_transparent).toBe(true);
+    },
+  );
 
   it("adds transform-box only to unedited presets", async () => {
     files[".flags.json"] = oldFlags();
@@ -104,6 +171,8 @@ describe("precheck 1.0.10 migration (upgrade from 1.0.9)", () => {
     expect(files).toEqual(after);
     expect(files[".flags.json"]["1.0.10"]).toEqual({
       renamedJpgQuality: true,
+      renamedPngTransparent: true,
+      migratedOpaqueImageDefault: true,
       migratedWebpDefault: true,
       addedTransformBox: true,
     });

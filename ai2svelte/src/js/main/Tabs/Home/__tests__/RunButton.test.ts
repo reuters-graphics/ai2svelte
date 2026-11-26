@@ -5,10 +5,36 @@ import * as Svelte from "svelte";
 import { get } from "svelte/store";
 import safeParser from "postcss-safe-parser";
 import postcss from "postcss";
-import { triggerWave, ai2svelteInProgress, styles } from "../../../stores";
+import {
+  triggerWave,
+  ai2svelteInProgress,
+  styles,
+  trackedExportFiles,
+  trackedExportDocument,
+  unusedExportFiles,
+  unusedExportDocument,
+} from "../../../stores";
 import RunButton from "../RunButton.svelte";
 import { evalTS } from "../../../../__mocks__/bolt";
+import { fs } from "../../../../lib/cep/node";
 import { textPreview } from "../../../utils/textPreview.svelte";
+import { logEvent } from "../../../utils/debugLog";
+import * as rasterJobs from "../../../utils/rasterJobs";
+import { refreshExportCleanup } from "../../../utils/exportCleanup";
+
+vi.mock("../../../../lib/cep/node", async () => ({
+  fs: {
+    existsSync: vi.fn(),
+    unlinkSync: vi.fn(),
+    readFileSync: vi.fn(),
+  },
+  path: await import("node:path"),
+}));
+vi.mock("../../../utils/debugLog", () => ({
+  lastSnapshot: vi.fn(),
+  logEvent: vi.fn(),
+  withSnapshot: async (callback: () => unknown) => callback(),
+}));
 
 // RunButton calls evalTS only when window.cep is truthy.
 // These tests stub window.cep to a minimal object so the CEP-path runs with
@@ -25,6 +51,7 @@ function unstubCep() {
 function translationDocument() {
   return {
     identity: "/project/map.ai",
+    path: "/project/map.ai",
     saved: true,
     data: {
       schemaVersion: 1,
@@ -42,6 +69,23 @@ describe("RunButton", () => {
     Object.assign(textPreview, { active: false, busy: false, blocked: false });
     triggerWave.set(null);
     ai2svelteInProgress.set(false);
+    trackedExportFiles.set([]);
+    trackedExportDocument.set(null);
+    unusedExportFiles.set([]);
+    unusedExportDocument.set(null);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue("");
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function () {
+        this.setAttribute("open", "");
+      };
+    }
+    if (!HTMLDialogElement.prototype.close) {
+      HTMLDialogElement.prototype.close = function () {
+        this.removeAttribute("open");
+        this.dispatchEvent(new Event("close"));
+      };
+    }
     // stylesString derived store reads `styles.root.toString()`.
     // Without an initialised PostCSS result it throws at subscription time.
     const emptyResult = await postcss().process("", { parser: safeParser });
@@ -99,6 +143,7 @@ describe("RunButton", () => {
       stubCep();
       evalTS.mockImplementation(async (fn: string) => {
         if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "getExportManifest") return {};
         if (fn === "runAi2Svelte") {
           return { missingFontFamilies: [], errors: [], warnings: [] };
         }
@@ -125,6 +170,280 @@ describe("RunButton", () => {
         }),
         "/project/map.ai",
       );
+    });
+
+    it("keeps output paths returned by the latest export for cleanup", async () => {
+      evalTS.mockImplementation(async (fn: string) => {
+        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        return fn === "runAi2Svelte"
+          ? {
+              missingFontFamilies: [],
+              errors: [],
+              warnings: [],
+              outputFiles: ["/output/component.svelte", "/output/asset.svg"],
+            }
+          : true;
+      });
+
+      render(RunButton);
+      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
+      await vi.runAllTimersAsync();
+
+      expect(get(trackedExportFiles)).toEqual([
+        "/output/component.svelte",
+        "/output/asset.svg",
+      ]);
+    });
+
+    it("persists final WebP and PNG fallback outputs but not deleted intermediate PNGs", async () => {
+      vi.mocked(fs.existsSync).mockImplementation(
+        (file) => file !== "/output/asset.webp.png",
+      );
+      const rasterSpy = vi
+        .spyOn(rasterJobs, "processRasterJobs")
+        .mockResolvedValueOnce({
+          failed: [],
+          converted: 1,
+          dropped: 0,
+          keptAsPng: 1,
+          outputFiles: ["/output/asset.webp", "/output/fallback.png"],
+        });
+      evalTS.mockImplementation(async (name: string) => {
+        if (name === "fetchTextTranslationDocument")
+          return translationDocument();
+        if (name === "getExportManifest")
+          return { schemaVersion: 1, files: ["../output/older.svg"] };
+        return name === "runAi2Svelte"
+          ? {
+              missingFontFamilies: [],
+              errors: [],
+              warnings: [],
+              outputFiles: [
+                "/output/current.svelte",
+                "/output/asset.webp.png",
+                "/output/real.png",
+              ],
+            }
+          : true;
+      });
+      render(RunButton);
+      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
+      await vi.runAllTimersAsync();
+      expect(get(trackedExportFiles)).toEqual([
+        "/output/older.svg",
+        "/output/current.svelte",
+        "/output/real.png",
+        "/output/asset.webp",
+        "/output/fallback.png",
+      ]);
+      expect(evalTS).toHaveBeenCalledWith(
+        "setExportManifest",
+        "/project/map.ai",
+        {
+          schemaVersion: 1,
+          files: [
+            "../output/older.svg",
+            "../output/current.svelte",
+            "../output/real.png",
+            "../output/asset.webp",
+            "../output/fallback.png",
+          ],
+          lastRunFiles: [
+            "../output/current.svelte",
+            "../output/real.png",
+            "../output/asset.webp",
+            "../output/fallback.png",
+          ],
+        },
+      );
+      rasterSpy.mockRestore();
+    });
+
+    it("offers all exported files for deletion after reloading XMP history", async () => {
+      let manifest = {
+        schemaVersion: 1 as const,
+        files: [
+          "../output/older.svg",
+          "../output/latest.svelte",
+          "../output/latest.webp",
+        ],
+        lastRunFiles: ["../output/latest.svelte", "../output/latest.webp"],
+      };
+      evalTS.mockImplementation(async (name: string, ...args: unknown[]) => {
+        if (name === "fetchExportManifestDocument") {
+          return { ...translationDocument(), manifest };
+        }
+        if (name === "getActiveDocumentIdentity") return "/project/map.ai";
+        if (name === "fetchTextTranslationDocument")
+          return translationDocument();
+        if (name === "getExportManifest") return manifest;
+        if (name === "setExportManifest") {
+          manifest = args[1] as typeof manifest;
+          return true;
+        }
+        return true;
+      });
+      await refreshExportCleanup();
+      render(RunButton);
+      await user.click(
+        screen.getByRole("button", { name: "Cleanup exported files" }),
+      );
+      expect(screen.getByRole("dialog")).toHaveTextContent("older.svg");
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "Some files may still be used by your exported graphic",
+      );
+      await user.click(screen.getByLabelText("/output/latest.svelte"));
+      await user.click(
+        screen.getByRole("button", { name: "Delete selected (2)" }),
+      );
+      await vi.runAllTimersAsync();
+      expect(fs.unlinkSync).toHaveBeenCalledWith("/output/older.svg");
+      expect(fs.unlinkSync).toHaveBeenCalledWith("/output/latest.webp");
+      expect(manifest).toEqual({
+        schemaVersion: 1,
+        files: ["../output/latest.svelte"],
+        lastRunFiles: ["../output/latest.svelte"],
+      });
+      expect(evalTS.mock.calls.some(([name]) => name === "runAi2Svelte")).toBe(
+        false,
+      );
+    });
+
+    it("reviews only prior assets unused by the newly exported Svelte", async () => {
+      let manifest = {
+        schemaVersion: 1 as const,
+        files: ["../output/unused.svg", "../output/used.png"],
+      };
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockReturnValue(
+        '<img src="../output/used.png">',
+      );
+      evalTS.mockImplementation(async (fn: string, ...args: unknown[]) => {
+        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "getExportManifest") return manifest;
+        if (fn === "setExportManifest") {
+          manifest = args[1] as typeof manifest;
+          return true;
+        }
+        return fn === "runAi2Svelte"
+          ? {
+              missingFontFamilies: [],
+              errors: [],
+              warnings: [],
+              outputFiles: ["/output/current.svelte"],
+            }
+          : true;
+      });
+
+      render(RunButton);
+      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
+      await vi.runAllTimersAsync();
+
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveTextContent("Clean up unused files");
+      expect(dialog).toHaveTextContent("/output/unused.svg");
+      expect(dialog).not.toHaveTextContent("/output/used.png");
+      expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+      expect(
+        screen
+          .getAllByRole("checkbox")
+          .every((checkbox) => (checkbox as HTMLInputElement).checked),
+      ).toBe(true);
+
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(fs.unlinkSync).not.toHaveBeenCalled();
+      expect(get(unusedExportFiles)).toEqual(["/output/unused.svg"]);
+      expect(logEvent).toHaveBeenCalledWith(
+        "cleanup-unused-decision",
+        expect.objectContaining({
+          decision: "keep",
+          files: ["/output/unused.svg"],
+        }),
+      );
+    });
+
+    it("removes selected stale files from the document manifest", async () => {
+      let manifest = {
+        schemaVersion: 1 as const,
+        files: ["../output/unused.svg", "../output/used.png"],
+      };
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockReturnValue(
+        '<img src="../output/used.png">',
+      );
+      vi.mocked(fs.unlinkSync).mockImplementation(() => undefined);
+      evalTS.mockImplementation(async (fn: string, ...args: unknown[]) => {
+        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "getExportManifest") return manifest;
+        if (fn === "setExportManifest") {
+          manifest = args[1] as typeof manifest;
+          return true;
+        }
+        return fn === "runAi2Svelte"
+          ? {
+              missingFontFamilies: [],
+              errors: [],
+              warnings: [],
+              outputFiles: ["/output/current.svelte"],
+            }
+          : true;
+      });
+
+      render(RunButton);
+      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
+      await vi.runAllTimersAsync();
+      await user.click(
+        screen.getByRole("button", { name: "Delete selected (1)" }),
+      );
+
+      expect(fs.unlinkSync).toHaveBeenCalledWith("/output/unused.svg");
+      expect(manifest.files).toContain("../output/used.png");
+      expect(manifest.files).toContain("../output/current.svelte");
+      expect(manifest.files).not.toContain("../output/unused.svg");
+      expect(logEvent).toHaveBeenCalledWith(
+        "cleanup-unused-decision",
+        expect.objectContaining({
+          decision: "cleanup",
+          selectedFiles: ["/output/unused.svg"],
+          deletedFiles: ["/output/unused.svg"],
+        }),
+      );
+    });
+
+    it("does not offer deletion when the latest Svelte output cannot be read", async () => {
+      const manifest = {
+        schemaVersion: 1 as const,
+        files: ["../output/unused.svg"],
+      };
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+      vi.mocked(fs.readFileSync).mockImplementation(() => {
+        throw new Error("unreadable component");
+      });
+      evalTS.mockImplementation(async (fn: string) => {
+        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "getExportManifest") return manifest;
+        return fn === "runAi2Svelte"
+          ? {
+              missingFontFamilies: [],
+              errors: [],
+              warnings: [],
+              outputFiles: ["/output/current.svelte"],
+            }
+          : true;
+      });
+
+      render(RunButton);
+      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
+      await vi.runAllTimersAsync();
+
+      expect(get(unusedExportFiles)).toEqual([]);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[ai2svelte] couldn't read exported Svelte files for cleanup review:",
+        expect.any(Error),
+      );
+      errorSpy.mockRestore();
     });
 
     it("preserves the wave source after a successful export longer than two seconds", async () => {
@@ -241,6 +560,95 @@ describe("RunButton", () => {
           }),
         }),
       );
+    });
+
+    it("preselects present files and deletes only the selected outputs", async () => {
+      trackedExportFiles.set([
+        "/output/removed.svelte",
+        "/output/kept.svg",
+        "/output/kept-too.svg",
+        "/output/missing.png",
+      ]);
+      vi.mocked(fs.existsSync).mockImplementation(
+        (file) =>
+          file === "/output/removed.svelte" ||
+          file === "/output/kept.svg" ||
+          file === "/output/kept-too.svg",
+      );
+      vi.mocked(fs.unlinkSync).mockImplementation(() => undefined);
+
+      const { container } = render(RunButton);
+      await user.click(
+        screen.getByRole("button", { name: "Cleanup exported files" }),
+      );
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByText("SVG (2)")).toBeInTheDocument();
+      expect(screen.getByText("SVELTE (1)")).toBeInTheDocument();
+      const getGroups = () => Array.from(container.querySelectorAll("details"));
+      expect(getGroups()).toHaveLength(2);
+      expect(getGroups().every((group) => !group.open)).toBe(true);
+
+      const svgToggle = screen.getByRole("checkbox", {
+        name: "Select all SVG files",
+      }) as HTMLInputElement;
+      expect(svgToggle.checked).toBe(true);
+      await user.click(svgToggle);
+      expect(svgToggle.checked).toBe(false);
+      expect(getGroups().every((group) => !group.open)).toBe(true);
+      await user.click(svgToggle);
+      expect(svgToggle.checked).toBe(true);
+
+      const svgSummary = screen.getByText("SVG (2)");
+      await user.click(svgSummary);
+      expect(svgSummary.closest("details")?.open).toBe(true);
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await user.click(
+        screen.getByRole("button", { name: "Cleanup exported files" }),
+      );
+      expect(getGroups().every((group) => !group.open)).toBe(true);
+      await user.click(screen.getByText("SVG (2)"));
+      expect(screen.getAllByRole("checkbox", { hidden: true })).toHaveLength(6);
+      expect(
+        screen
+          .getAllByRole("checkbox", { hidden: true })
+          .every((checkbox) => (checkbox as HTMLInputElement).checked),
+      ).toBe(true);
+
+      await user.click(screen.getByLabelText("/output/kept.svg"));
+      expect(
+        screen
+          .getByRole("checkbox", { name: "Select all SVG files" })
+          .getAttribute("aria-checked"),
+      ).toBe("mixed");
+      await user.click(
+        screen.getByRole("button", { name: "Delete selected (2)" }),
+      );
+
+      expect(fs.unlinkSync).toHaveBeenCalledTimes(2);
+      expect(fs.unlinkSync).toHaveBeenCalledWith("/output/removed.svelte");
+      expect(fs.unlinkSync).toHaveBeenCalledWith("/output/kept-too.svg");
+      expect(get(trackedExportFiles)).toEqual(["/output/kept.svg"]);
+      expect(logEvent).toHaveBeenCalledWith(
+        "cleanup-exported-files",
+        expect.objectContaining({
+          selectedFiles: ["/output/removed.svelte", "/output/kept-too.svg"],
+          deletedFiles: ["/output/removed.svelte", "/output/kept-too.svg"],
+        }),
+      );
+    });
+
+    it("does not remove files when the cleanup dialog is cancelled", async () => {
+      trackedExportFiles.set(["/output/result.svelte"]);
+      vi.mocked(fs.existsSync).mockReturnValue(true);
+
+      render(RunButton);
+      await user.click(
+        screen.getByRole("button", { name: "Cleanup exported files" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect(fs.unlinkSync).not.toHaveBeenCalled();
+      expect(get(trackedExportFiles)).toEqual(["/output/result.svelte"]);
     });
 
     it("ignores a second click while the export is pending", async () => {

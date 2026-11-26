@@ -6,7 +6,7 @@
     "html_output_path": "../src/lib/ai2svelte/",
     "image_output_path": "../src/statics/images/graphics/",
     "image_source_path": "images/graphics/",
-    "png_transparent": "yes",
+    "image_transparent": false,
     "png_number_of_colors": 256,
     "image_quality": 90,
     "inline_svg": "true"

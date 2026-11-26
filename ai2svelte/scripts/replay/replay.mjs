@@ -56,22 +56,49 @@ function findReplayPoints(sessionsDir, snapshotsDir) {
       const file = path.join(snapshotsDir, path.basename(e.data.path));
       if (!existsSync(file)) return; // pruned (only the last 3 are kept)
       const next = events.findIndex((n, j) => j > i && n.type === "snapshot");
-      const calls = events
-        .slice(i + 1, next === -1 ? undefined : next)
+      const replayEvents = events.slice(i + 1, next === -1 ? undefined : next);
+      const calls = replayEvents
         .filter((n) => n.type === "call" && !SKIP.test(n.data.fn))
         .map((n) => n.data);
+      const actions = replayEvents.filter((n) =>
+        ["cleanup-unused-decision", "cleanup-exported-files"].includes(n.type),
+      );
       // name what failed: evalTS errors carry the call id, engine errors come from the export
       const fnById = new Map(events.filter((n) => n.type === "call").map((n) => [n.data.id, n.data.fn]));
       const failed = new Set();
-      for (const n of events.slice(i + 1, next === -1 ? undefined : next)) {
+      for (const n of replayEvents) {
         if (n.type === "error") failed.add(fnById.get(n.data.id) ?? "unknown call");
         if (n.type === "engine-error") failed.add("runAi2Svelte (engine)");
         if (n.type === "panel-error") failed.add("panel");
       }
-      points.push({ session: sessionName, t: e.t, snapshot: e.data, file, calls, failed: [...failed] });
+      points.push({ session: sessionName, t: e.t, snapshot: e.data, file, calls, actions, failed: [...failed] });
     });
   }
   return points;
+}
+
+function printCleanupActions(actions) {
+  if (!actions.length) return;
+  const paths = (value) => Array.isArray(value) && value.length ? value.join(", ") : "none";
+  console.log("Recorded cleanup actions (informational; not replayed):");
+  for (const action of actions) {
+    const data = action.data ?? {};
+    if (action.type === "cleanup-unused-decision") {
+      if (data.decision === "keep") {
+        console.log(`  Automatic cleanup: kept unused files: ${paths(data.files)}`);
+      } else {
+        console.log("  Automatic cleanup: chose to delete unused files.");
+        console.log(`    Deleted: ${paths(data.deletedFiles)}`);
+        if (data.failedFiles?.length)
+          console.log(`    Failed: ${paths(data.failedFiles)}`);
+      }
+    } else {
+      console.log("  Cleanup exported files:");
+      console.log(`    Deleted: ${paths(data.deletedFiles)}`);
+      if (data.failedFiles?.length)
+        console.log(`    Failed: ${paths(data.failedFiles)}`);
+    }
+  }
 }
 
 // Numbered menu; auto-picks when there is only one option.
@@ -120,6 +147,7 @@ const doc = await choose(lines, "AI file:", docs, (d) => {
 // Newest run only: artwork edits between runs aren't logged, so only the
 // run's own snapshot matches the state its calls ran against.
 const plan = points.filter((p) => docOf(p) === doc).at(-1);
+printCleanupActions(plan.actions);
 
 if (fixtureName) {
   try {

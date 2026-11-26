@@ -216,6 +216,7 @@ describe("processRasterJobs", () => {
       converted: 0,
       dropped: 0,
       keptAsPng: 1,
+      outputFiles: [path.join(dir, "a-md.png")],
     });
     expect(nodeFs.existsSync(src)).toBe(false);
     expect(nodeFs.readFileSync(path.join(dir, "a-md.png"))).toEqual(
@@ -245,6 +246,7 @@ describe("processRasterJobs", () => {
       converted: 0,
       dropped: 0,
       keptAsPng: 0,
+      outputFiles: [],
     });
     expect(nodeFs.existsSync(one)).toBe(true);
     expect(nodeFs.existsSync(two)).toBe(true);
@@ -265,6 +267,7 @@ describe("processRasterJobs", () => {
       converted: 0,
       dropped: 1,
       keptAsPng: 0,
+      outputFiles: [],
     });
     expect(nodeFs.existsSync(one)).toBe(false);
     expect(nodeFs.existsSync(two)).toBe(false);

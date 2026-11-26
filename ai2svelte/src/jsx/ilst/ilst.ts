@@ -8,6 +8,7 @@ import type { ExpectedTextStyle } from "./fetchSelectors";
 import { addSnippet } from "./addSnippet";
 import { storeHiddenData, getHiddenData } from "./dataOperations";
 import { documentIdentity as getSavedDocumentIdentity } from "./documentIdentity";
+import { EXPORT_MANIFEST_KEY } from "../../shared/exportManifest";
 import {
   assertNotTextPreview,
   previewSourceDocument,
@@ -137,9 +138,37 @@ export const fetchTextTranslationDocument = () => {
   const identity = getSavedDocumentIdentity(doc);
   return {
     identity,
+    path: identity ? String(doc.fullName.fsName) : "",
     saved: !!identity,
     data: identity ? getHiddenData(TEXT_TRANSLATIONS_KEY, true, doc) : {},
   };
+};
+
+export const getExportManifest = (expectedIdentity: string) => {
+  if (!app) return undefined;
+  assertNotTextPreview();
+  assertExpectedDocument(expectedIdentity);
+  return getHiddenData(EXPORT_MANIFEST_KEY, true);
+};
+
+export const fetchExportManifestDocument = () => {
+  if (!app || !app.documents.length) return undefined;
+  assertNotTextPreview();
+  const doc = app.activeDocument;
+  const identity = getSavedDocumentIdentity(doc);
+  if (!identity) return undefined;
+  return {
+    identity,
+    path: String(doc.fullName.fsName),
+    manifest: getHiddenData(EXPORT_MANIFEST_KEY, true, doc),
+  };
+};
+
+export const setExportManifest = (expectedIdentity: string, value: unknown) => {
+  if (!app) return false;
+  assertNotTextPreview();
+  assertExpectedDocument(expectedIdentity);
+  return storeHiddenData(EXPORT_MANIFEST_KEY, value);
 };
 
 export const getActiveDocumentIdentity = () => {

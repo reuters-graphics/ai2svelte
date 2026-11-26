@@ -34,6 +34,7 @@
   import JSON5 from "json5";
   import {
     fetchSavedSettings,
+    loadUserPreferences,
     readFile,
     saveSettings,
     settingsEqual,
@@ -42,6 +43,7 @@
   import { bakeShadows } from "./utils/bakeShadows";
   import { precheck } from "./precheck/precheck.js";
   import { fetchSettings } from "./utils/utils";
+  import { refreshExportCleanup } from "./utils/exportCleanup";
   import type { SettingsObject } from "./Tabs/types";
 
   // TABS
@@ -49,7 +51,7 @@
   import Settings from "./Tabs/Settings/Settings.svelte";
   import Styles from "./Tabs/Styles/Styles.svelte";
   import Home from "./Tabs/Home/Home.svelte";
-  import Inspect from "./Tabs/Inspect.svelte";
+  import Changes from "./Tabs/Changes.svelte";
   import Text from "./Tabs/Text.svelte";
   import Alert from "./Components/Alert.svelte";
   import Wave from "./Components/Wave.svelte";
@@ -61,10 +63,11 @@
 
   // --- state ---
 
+  if (window.cep) loadUserPreferences();
+
   let splashScreen: boolean = $state(false);
   let activeTab: string = $state("HOME");
   let previousSettings: SettingsObject | undefined = $state();
-  let inspectMode: boolean = $state(false);
   let textTab = $state<{ confirmLeave: () => boolean }>();
 
   async function changeTab(value: string) {
@@ -119,29 +122,6 @@
     }
   }
 
-  // Trigger Inspect Tab with Ctrl+Shift+I
-  function keyboardListener(e: KeyboardEvent) {
-    const isCtrl = e.ctrlKey;
-    const isShift = e.shiftKey;
-    const isIKey = e.key.toLowerCase() === "i";
-
-    if (isCtrl && isShift && isIKey) {
-      e.preventDefault();
-      inspectMode = !inspectMode;
-
-      if (!inspectMode && activeTab === "INSPECT") {
-        const labelHome = document.querySelector<HTMLElement>("#label-Home");
-        labelHome?.click();
-      } else if (inspectMode && activeTab !== "INSPECT") {
-        setTimeout(() => {
-          const labelInspect =
-            document.querySelector<HTMLElement>("#label-Inspect");
-          labelInspect?.click();
-        }, 100);
-      }
-    }
-  }
-
   /**
    * Restores settings/styles from the in-memory cache when the active AI document
    * changes. Falls back to a full fetchSettings() if no cache entry exists.
@@ -188,6 +168,8 @@
       }
     } catch (err) {
       console.error("[ai2svelte] handleCache failed:", err);
+    } finally {
+      await refreshExportCleanup();
     }
   }
 
@@ -247,10 +229,7 @@
       }, 300);
     }
 
-    window.addEventListener("keydown", keyboardListener);
-
     return () => {
-      window.removeEventListener("keydown", keyboardListener);
       window.removeEventListener("text-preview-ended", handlePreviewEnd);
       if (window.cep && textPreview.active && !textPreview.busy) {
         void returnToOriginal();
@@ -334,7 +313,7 @@
     {#if textPreview.blocked}
       <Alert message={textPreview.error} />
     {/if}
-    <TabBar activeLabel={activeTab} onChange={changeTab} {inspectMode} />
+    <TabBar activeLabel={activeTab} onChange={changeTab} />
 
     {#if activeTab === "HOME"}
       <Home refreshSettings={fetchSettings} />
@@ -342,8 +321,8 @@
       <Styles />
     {:else if activeTab === "SETTINGS"}
       <Settings />
-    {:else if activeTab === "INSPECT"}
-      <Inspect />
+    {:else if activeTab === "CHANGES"}
+      <Changes />
     {:else if activeTab === "TEXT"}
       <Text bind:this={textTab} />
     {/if}

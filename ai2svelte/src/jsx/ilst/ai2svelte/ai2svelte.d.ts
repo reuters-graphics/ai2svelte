@@ -12,6 +12,7 @@ export function main(settingsArg: Record<string, unknown>):
   | {
       missingFontFamilies: string[];
       rasterJobs: EngineRasterJob[];
+      outputFiles: string[];
       errors: string[];
       warnings: string[];
     }

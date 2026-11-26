@@ -169,6 +169,43 @@ async function checkVersion() {
       writeFile(".flags.json", userFlags);
     }
 
+    if (userFlags["1.0.10"].renamedPngTransparent !== true) {
+      if (usersProfile) {
+        let changed = false;
+        Object.values(usersProfile).forEach((profile) => {
+          if (!profile || typeof profile !== "object") return;
+          if ("png_transparent" in profile) {
+            if (!("image_transparent" in profile))
+              profile.image_transparent = profile.png_transparent;
+            delete profile.png_transparent;
+            changed = true;
+          }
+        });
+        if (changed && !writeFile("user-profiles.json", usersProfile)) {
+          throw new Error(
+            "Could not migrate image_transparent in saved profiles.",
+          );
+        }
+      }
+
+      userFlags["1.0.10"].renamedPngTransparent = true;
+      writeFile(".flags.json", userFlags);
+    }
+
+    if (userFlags["1.0.10"].migratedOpaqueImageDefault !== true) {
+      if (usersProfile?.default) {
+        usersProfile.default.image_transparent = false;
+        if (!writeFile("user-profiles.json", usersProfile)) {
+          throw new Error(
+            "Could not set image_transparent to false in the default profile.",
+          );
+        }
+      }
+
+      userFlags["1.0.10"].migratedOpaqueImageDefault = true;
+      writeFile(".flags.json", userFlags);
+    }
+
     // webp is the new default image_format; offer to switch a default profile still on the old jpg default.
     // Checks its own key (not the version group) so installs that already ran the 1.0.10 migration above still get it.
     if (userFlags["1.0.10"].migratedWebpDefault !== true) {
