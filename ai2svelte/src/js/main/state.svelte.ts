@@ -7,7 +7,7 @@
 // Do NOT add Illustrator-document-scoped data here.
 
 export const userData = $state({
-  accentColor: "#dc4300",
+  accentColor: "#e6e6e6",
   theme: "dark",
   fontsConfig: {
     Knowledge2017: "var(--theme-font-family-sans-serif), Knowledge, sans-serif",
