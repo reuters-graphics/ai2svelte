@@ -1,0 +1,482 @@
+// Runs the panel's export flow (RunButton.svelte's runExport) without the
+// panel: reads settings/styles from the document, builds the same CSS string,
+// calls the engine's runAi2Svelte, then saves settings and the cleanup
+// manifest back to the document. Talks to Illustrator by running a .jsx file
+// (AppleScript `do javascript` on macOS, COM DoJavaScriptFile on Windows),
+// the same channel scripts/visual-test/generate.mjs uses.
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { defaultOptions } from "@jsquash/webp/meta";
+import {
+  findMissingStyles,
+  generateAllMixins,
+  parseCSS,
+} from "../js/main/utils/cssUtils";
+import {
+  findUnreferencedAssets,
+  mergeExportManifest,
+  parseExportManifest,
+  pruneExportManifest,
+  resolveOutputPaths,
+} from "../js/main/utils/exportManifest";
+import {
+  processRasterJobs,
+  type Encode,
+  type RasterJob,
+} from "../js/main/utils/rasterJobs";
+import { canonicalizeLanguageTag } from "../js/main/utils/languages";
+import {
+  canonicalizeTextTranslationStore,
+  parseTextTranslationStore,
+} from "../shared/textTranslations";
+import { ns, version } from "../shared/shared";
+import type { ExportManifest } from "../shared/exportManifest";
+import defaultProfile from "../js/main/Tabs/data/default-profile.json";
+import { readFile, writeFile } from "./userData";
+import { decodePng } from "./png";
+
+type Settings = Record<string, unknown>;
+/** Runs ExtendScript `body` (a function body; `A` is the engine namespace). */
+export type Run = (body: string, timeoutSeconds?: number) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export const literal = (value: unknown) =>
+  (JSON.stringify(value) ?? "undefined")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
+// ---------- finding the engine ----------
+
+export function findEngine(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const ext = path.join("Adobe", "CEP", "extensions", ns, "jsx", "index.js");
+  const candidates = [
+    process.env.AI2SVELTE_JSX,
+    path.join(here, "..", "jsx", "index.js"), // <extension>/mcp/server.mjs
+    ...(process.platform === "win32"
+      ? [
+          path.join(process.env.APPDATA || "", ext),
+          path.join(
+            process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)",
+            "Common Files",
+            ext,
+          ),
+        ]
+      : [
+          path.join(os.homedir(), "Library", "Application Support", ext),
+          path.join("/Library", "Application Support", ext),
+        ]),
+  ];
+  const found = candidates.find((p) => p && fs.existsSync(p));
+  if (!found) {
+    throw new Error(
+      "Couldn't find the ai2svelte extension. Install it, or set AI2SVELTE_JSX to its jsx/index.js.",
+    );
+  }
+  return found;
+}
+
+export function extensionVersion(engine: string) {
+  try {
+    const manifest = fs.readFileSync(
+      path.join(path.dirname(engine), "..", "CSXS", "manifest.xml"),
+      "utf8",
+    );
+    return manifest.match(/ExtensionBundleVersion="([^"]+)"/)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- talking to Illustrator ----------
+
+const exec = (cmd: string, args: string[], timeoutMs: number) =>
+  new Promise<string>((resolve, reject) =>
+    execFile(
+      cmd,
+      args,
+      { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: "utf8" },
+      (error, stdout, stderr) =>
+        error
+          ? reject(new Error((stderr || error.message).trim()))
+          : resolve(stdout),
+    ),
+  );
+
+export function makeRunner(engine: string): Run {
+  return async (body, timeoutSeconds = 120) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai2svelte-mcp-"));
+    const file = path.join(dir, "run.jsx");
+    // JSON comes from the engine bundle (ExtendScript has none of its own)
+    fs.writeFileSync(
+      file,
+      `$.evalFile(${literal(engine)});
+var A = $[${literal(ns)}];
+var __out;
+try { __out = { ok: true, value: (function () {\n${body}\n})() }; }
+catch (e) { __out = { ok: false, error: String((e && e.message) || e) }; }
+JSON.stringify(__out);`,
+    );
+    try {
+      const ms = (timeoutSeconds + 30) * 1000;
+      const stdout =
+        process.platform === "win32"
+          ? // ponytail: untested on Windows; GetActiveObject (Windows PowerShell 5.1) won't launch Illustrator
+            await exec(
+              "powershell.exe",
+              [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ` +
+                  `try { $ai = [Runtime.InteropServices.Marshal]::GetActiveObject('Illustrator.Application') } catch { throw 'Illustrator is not running.' }; ` +
+                  `$ai.DoJavaScriptFile('${file.replace(/'/g, "''")}')`,
+              ],
+              ms,
+            )
+          : await exec(
+              "osascript",
+              [
+                "-e",
+                `if application id "com.adobe.illustrator" is not running then error "Illustrator is not running."
+with timeout of ${timeoutSeconds} seconds
+tell application id "com.adobe.illustrator" to do javascript (POSIX file ${literal(file)})
+end timeout`,
+              ],
+              ms,
+            );
+      let out;
+      try {
+        out = JSON.parse(stdout.trim());
+      } catch {
+        throw new Error(`Unexpected reply from Illustrator: ${stdout.trim()}`);
+      }
+      if (!out.ok) throw new Error(out.error);
+      return out.value;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+// ---------- settings ----------
+
+const newerOrEqual = (v: string, than: string) => {
+  const a = v.split(".").map(Number);
+  const b = than.split(".").map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  }
+  return true;
+};
+
+const isEmpty = (o: unknown) =>
+  !o || typeof o !== "object" || Object.keys(o).length === 0;
+
+/**
+ * Settings the panel would export with: the document's saved settings (with
+ * utils.ts dropStaleSettings' migrations), else the user's default profile,
+ * else the built-in default. `overrides` are merged on top; null removes a key.
+ */
+export function resolveSettings(
+  saved: Settings | null | undefined,
+  savedVersion: string | undefined,
+  overrides: Settings = {},
+) {
+  let settings: Settings;
+  let source: "document" | "profile" | "default";
+  if (!isEmpty(saved)) {
+    settings = { ...saved };
+    source = "document";
+    if ("png_transparent" in settings) {
+      if (!("image_transparent" in settings))
+        settings.image_transparent = settings.png_transparent;
+      delete settings.png_transparent;
+    }
+    if (!savedVersion || !newerOrEqual(savedVersion, "1.0.10"))
+      delete settings.use_lazy_loader;
+  } else {
+    const profiles = readFile("user-profiles.json") as Record<
+      string,
+      Settings
+    > | null;
+    source = profiles?.default ? "profile" : "default";
+    settings = { ...(profiles?.default ?? defaultProfile.default) };
+  }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) delete settings[key];
+    else settings[key] = value;
+  }
+  return { settings, source };
+}
+
+// ---------- reading the document ----------
+
+export type DocumentState = {
+  name: string;
+  identity: string;
+  path: string;
+  saved: boolean;
+  aiSettings: Settings;
+  styleText: string;
+  savedVersion?: string;
+  lastSaved?: number;
+  translations: unknown;
+  manifest: unknown;
+};
+
+export async function readDocument(
+  run: Run,
+  saveAs?: string,
+): Promise<DocumentState> {
+  let save = "";
+  if (saveAs) {
+    if (!/\.ai$/i.test(saveAs) || !path.isAbsolute(saveAs)) {
+      throw new Error("saveAs must be an absolute path ending in .ai");
+    }
+    // Folder.create fails through symlinks (e.g. /tmp), so make it here
+    fs.mkdirSync(path.dirname(saveAs), { recursive: true });
+    save = `var o = new IllustratorSaveOptions(); o.pdfCompatible = false;
+doc.saveAs(new File(${literal(saveAs)}), o);`;
+  }
+  const doc = await run(`
+if (!app.documents.length) throw new Error("No document is open in Illustrator.");
+var doc = app.activeDocument;
+${save}
+var t = A.fetchTextTranslationDocument();
+// the XMP lives in the file: an unsaved document has none (reading it throws)
+var get = function (key) { return t.identity ? A.getVariable(key) : {}; };
+var css = get("css-settings");
+var v = get("version");
+var last = get("lastSaved");
+return {
+  name: String(doc.name),
+  saved: doc.saved,
+  identity: t.identity,
+  path: t.path,
+  translations: t.data,
+  aiSettings: get("ai-settings"),
+  styleText: (css && css.styleText) || "",
+  savedVersion: v && v.version,
+  lastSaved: last && last.time,
+  manifest: t.identity ? A.getExportManifest(t.identity) : null
+};`);
+  return doc;
+}
+
+const requireAiFile = (doc: DocumentState) => {
+  if (!doc.identity || !/\.ai$/i.test(doc.name)) {
+    throw new Error(
+      `"${doc.name}" isn't saved as an Illustrator (.ai) file. Pass saveAs with an absolute .ai path.`,
+    );
+  }
+};
+
+// ---------- exporting ----------
+
+// The panel's own WebP encoder (@jsquash/webp's Emscripten build, shipped in
+// the extension's webp/ folder: see rasterJobs.ts), loaded from disk for Node.
+export async function loadWebpEncoder(dir: string): Promise<Encode> {
+  const glue = (
+    await import(
+      /* @vite-ignore */ pathToFileURL(path.join(dir, "webp_enc.js")).href
+    )
+  ).default;
+  const codec = await glue({
+    wasmBinary: fs.readFileSync(path.join(dir, "webp_enc.wasm")),
+  });
+  return async (img, quality) => {
+    const out = codec.encode(img.data, img.width, img.height, {
+      ...defaultOptions,
+      quality,
+    });
+    if (!out) throw new Error("WebP encoding failed");
+    return new Uint8Array(out);
+  };
+}
+
+export type ExportOptions = {
+  settings?: Settings;
+  styleText?: string;
+  saveAs?: string;
+  persist?: boolean;
+  timeoutSeconds?: number;
+};
+
+export async function exportDocument(
+  run: Run,
+  options: ExportOptions = {},
+  webpDir?: string,
+) {
+  const doc = await readDocument(run, options.saveAs);
+  requireAiFile(doc);
+  const { settings } = resolveSettings(
+    doc.aiSettings,
+    doc.savedVersion,
+    options.settings,
+  );
+  const styles = await parseCSS(options.styleText ?? doc.styleText);
+  const css =
+    generateAllMixins(styles) + "\n" + (styles.root?.toString() || "");
+  const missingStyles = findMissingStyles(styles);
+  const userSettings = (readFile("user-settings.json") ?? {}) as {
+    fontsConfig?: Record<string, string>;
+  };
+  const textTranslations = canonicalizeTextTranslationStore(
+    parseTextTranslationStore(doc.translations),
+    canonicalizeLanguageTag,
+  );
+  const timeoutSeconds = options.timeoutSeconds ?? 600;
+  const arg = {
+    // the completion alert is modal; errors come back in the result instead
+    settings: { ...settings, show_completion_dialog_box: false },
+    code: { css, fontsConfig: userSettings.fontsConfig ?? {} },
+    textTranslations,
+    timeoutSeconds,
+    silent: true,
+  };
+  const result = (await run(
+    `return A.runAi2Svelte(${literal(arg)}, ${literal(doc.identity)});`,
+    timeoutSeconds + 60,
+  )) as {
+    outputFiles?: string[];
+    errors?: string[];
+    warnings?: string[];
+    missingFontFamilies?: string[];
+    rasterJobs?: RasterJob[];
+  };
+
+  const warnings = [...(result?.warnings ?? [])];
+  if (missingStyles.length) {
+    warnings.push(
+      `Missing styles in your local library (exported as empty styles): ${missingStyles.join(", ")}`,
+    );
+  }
+  // the panel's image pass (WebP, empty tiles, opaque png24 tiles), with a
+  // Node PNG decoder and the WebP encoder from disk instead of the browser's
+  const jobs = result?.rasterJobs ?? [];
+  let encode: Encode | undefined;
+  if (webpDir && jobs.some((j) => j.format === "webp")) {
+    encode = await loadWebpEncoder(webpDir).catch((error) => {
+      console.error("[ai2svelte] couldn't load the WebP encoder:", error);
+      return undefined;
+    });
+  }
+  const images = await processRasterJobs(jobs, undefined, {
+    decode: async (file) => decodePng(fs.readFileSync(file)),
+    encode,
+  });
+  // same messages as the engine's finishExport
+  if (images.failed.length) {
+    warnings.push(
+      `${images.failed.length} image(s) couldn't be processed; their exported PNGs were kept`,
+    );
+  }
+  if (images.keptAsPng) {
+    warnings.push(
+      `WebP encoding isn't available: ${images.keptAsPng} image(s) were saved as PNG instead`,
+    );
+  }
+  const outputFiles = [
+    ...new Set([...(result?.outputFiles ?? []), ...images.outputFiles]),
+  ].filter((f) => fs.existsSync(f));
+
+  // cleanup manifest, as RunButton keeps it: files from earlier exports that
+  // the new .svelte no longer references are reported, never deleted
+  let unusedFiles: string[] = [];
+  const previous = parseExportManifest(doc.manifest);
+  let nextManifest: ExportManifest | null = null;
+  if (previous) {
+    const present = pruneExportManifest(previous, doc.path, (f) =>
+      fs.existsSync(f),
+    );
+    nextManifest = mergeExportManifest(present, outputFiles, doc.path);
+    const svelteFiles = (result?.outputFiles ?? []).filter((f) =>
+      f.toLowerCase().endsWith(".svelte"),
+    );
+    if (!result?.errors?.length && svelteFiles.length) {
+      unusedFiles = findUnreferencedAssets(
+        resolveOutputPaths(present.files, doc.path),
+        svelteFiles.map((f) => fs.readFileSync(f, "utf8")),
+      );
+    }
+  }
+
+  const missingFontFamilies = result?.missingFontFamilies ?? [];
+  if (missingFontFamilies.length) {
+    // same as the panel: list them in Settings > Fonts for the user to map
+    const fontsConfig = { ...(userSettings.fontsConfig ?? {}) };
+    for (const family of missingFontFamilies) fontsConfig[family] ??= "";
+    writeFile("user-settings.json", { ...userSettings, fontsConfig });
+  }
+
+  if (options.persist !== false) {
+    // utils.ts saveSettings, then the manifest; same identity check as the panel
+    const saved = await run(`
+var ok = A.setVariable("ai-settings", ${literal(settings)});
+ok = A.setVariable("css-settings", ${literal({ styleText: styles.root?.toString() || "" })}) && ok;
+ok = A.setVariable("version", ${literal({ version })}) && ok;
+ok = A.setVariable("lastSaved", ${literal({ time: Date.now() })}) && ok;
+${nextManifest ? `ok = A.setExportManifest(${literal(doc.identity)}, ${literal(nextManifest)}) && ok;` : ""}
+return ok;`);
+    if (!saved) warnings.push("Settings could not be saved to the document.");
+  }
+
+  return {
+    ok: !result?.errors?.length,
+    document: doc.path,
+    outputFiles,
+    errors: result?.errors ?? [],
+    warnings,
+    missingFontFamilies,
+    unusedFiles,
+    settings,
+  };
+}
+
+export async function getSettings(run: Run) {
+  const doc = await readDocument(run);
+  const { settings, source } = resolveSettings(
+    doc.aiSettings,
+    doc.savedVersion,
+  );
+  return {
+    document: doc.path || doc.name,
+    savedAsAi: !!doc.identity && /\.ai$/i.test(doc.name),
+    source,
+    settings,
+    styleText: doc.styleText,
+    lastSaved: doc.lastSaved ? new Date(doc.lastSaved).toISOString() : null,
+  };
+}
+
+export async function status(engine: string, run: Run) {
+  const base = {
+    server: version,
+    extension: extensionVersion(engine),
+    engine,
+  };
+  try {
+    const doc = await run(`
+var docs = [];
+for (var i = 0; i < app.documents.length; i++) docs.push(String(app.documents[i].name));
+if (!app.documents.length) return { illustrator: String(app.version), documents: docs, active: null };
+var d = app.activeDocument;
+var t = A.fetchTextTranslationDocument();
+var s = t.identity ? A.getVariable("ai-settings") : {};
+var has = false;
+for (var k in s) { has = true; break; }
+return { illustrator: String(app.version), documents: docs, active: {
+  name: String(d.name), path: t.path, saved: d.saved, artboards: d.artboards.length,
+  layers: d.layers.length, hasSavedSettings: has } };`);
+    return { ...base, running: true, ...doc };
+  } catch (error) {
+    return {
+      ...base,
+      running: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}

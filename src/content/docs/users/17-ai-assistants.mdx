@@ -1,0 +1,94 @@
+---
+title: Using ai2svelte with AI assistants
+description: Let an AI assistant such as Claude export your Illustrator document to Svelte through the ai2svelte MCP server.
+slug: users/ai-assistants
+sidebar:
+  order: 17
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+ai2svelte includes an [MCP](https://modelcontextprotocol.io) server. With it, an AI assistant (Claude Desktop, Claude Code, Cursor and other MCP clients) can export the active Illustrator document to Svelte, just like pressing **Run** in the panel.
+
+Pair it with Illustrator's own MCP server and the assistant can build the artwork too: for example, "make a bar chart of these numbers with a mobile and a desktop artboard, then export it with ai2svelte." See [the workflow](#workflow-from-a-request-to-a-svelte-component) below.
+
+### Setup
+
+You need [Node.js](https://nodejs.org) 20 or later and the ai2svelte extension. The server is installed with the extension.
+
+The quickest way: in the ai2svelte panel, click **Connect AI assistant** at the bottom of the Home tab. It shows the config and the Claude Code command with the server's path on your computer, ready to copy.
+
+Or add this to your MCP client's configuration yourself (for Claude Desktop, **Settings > Developer > Edit Config**):
+
+```json
+{
+  "mcpServers": {
+    "ai2svelte": {
+      "command": "node",
+      "args": [
+        "/Users/YOU/Library/Application Support/Adobe/CEP/extensions/com.reuters-graphics.ai2svelte/mcp/server.mjs"
+      ]
+    }
+  }
+}
+```
+
+On Windows, the path is `C:\Users\YOU\AppData\Roaming\Adobe\CEP\extensions\com.reuters-graphics.ai2svelte\mcp\server.mjs` (in JSON, double each backslash). If the client reports `node` isn't found, use the full path to it (run `which node` or `where node`).
+
+For Claude Code:
+
+```sh
+claude mcp add ai2svelte -- node "$HOME/Library/Application Support/Adobe/CEP/extensions/com.reuters-graphics.ai2svelte/mcp/server.mjs"
+```
+
+### Connecting Illustrator's MCP server
+
+The ai2svelte server only exports. For the assistant to create or change artwork, also connect the MCP server built into Illustrator:
+
+1. In Illustrator, open **Settings > MCP & Tools**, turn the server on and copy its access token (it starts with `ilst_`).
+2. Add it to your MCP client as an HTTP server at `http://127.0.0.1:18412/v1/mcp`, sending the token in an `Authorization: Bearer <token>` header. For Claude Code:
+
+   ```sh
+   claude mcp add --transport http illustrator http://127.0.0.1:18412/v1/mcp \
+     --header "Authorization: Bearer ilst_YOUR_TOKEN"
+   ```
+
+Treat the token like a password: anyone with it can edit your open documents. Illustrator must be running for either server to work.
+
+### Workflow: from a request to a Svelte component
+
+Ask for the graphic in plain language, and say where to save it and where the output should go. For example:
+
+> Make a horizontal bar chart of electricity demand per person in 2024: Europe 6,194 kWh, the world 3,790 kWh, Asia 3,753 kWh. Use live text for the title and labels. Give it a 320px mobile artboard and a 640px desktop artboard. Save it as `~/graphics/power/power.ai` and export it with ai2svelte into `out/` next to the file.
+
+A typical run goes like this:
+
+1. **Check the setup.** The assistant calls `ai2svelte_status` to confirm Illustrator is running and the extension is installed.
+2. **Build the artwork.** Illustrator's MCP server edits and arranges existing objects, but it can't draw new shapes or text. Assistants usually write the graphic as an SVG file and open it in Illustrator; its text comes in as live text. If you've drawn the artwork yourself, skip this step.
+3. **Set up artboards and layers.** The assistant creates one artboard per breakpoint (each shows from its own width up) and names layers with [tags](../tagged-layers/) where they're needed, such as `logo:svg` to keep a logo as vector.
+4. **Save and export.** `ai2svelte_export` saves the document as `.ai` (with `saveAs` if it's new) and exports it. Settings the assistant passes, such as `html_output_path`, are saved into the document like a panel export.
+5. **Review.** The assistant reports the files it wrote, plus any errors and warnings: unmapped fonts, missing styles, and files from earlier exports that the new output no longer uses.
+
+Then open the panel to review or adjust the settings, or ask the assistant for changes ("make the bars red and export again").
+
+### Working on an existing document
+
+Open the document in Illustrator and ask, for example, "export this with ai2svelte, using webp images". The assistant exports the active document with its saved settings and styles, so the result matches what **Run** in the panel would produce. It can also change settings for one export, or replace the custom styles (the Styles tab's SCSS).
+
+### Tips
+
+- **Name the output folders.** `html_output_path` and `image_output_path` are relative to the `.ai` file. `image_source_path` is the URL your app loads images from (after the component's `assetsPath` prop), so set it to match where you'll serve them.
+- **Map your fonts.** Text in fonts without a rule in **Settings > Fonts** falls back to the page's default font. The export lists them, and you can add the rules in the panel.
+- **Name what matters.** Ask for specific artboard widths and layer tags, for example: "put the map in a `map:png` layer". The assistant can only follow the structure you describe or that's already in the document.
+
+### What the assistant can do
+
+- **Check the setup** (`ai2svelte_status`): Illustrator is running, the extension version, and the open documents.
+- **Read the settings** (`ai2svelte_get_settings`): the settings and styles saved in the document, or your default profile.
+- **Export** (`ai2svelte_export`): optionally change settings or the custom styles for this export, or save an unsaved document as `.ai` first. The result lists the files written, any errors and warnings, and files from earlier exports that the new output no longer uses (they're never deleted).
+
+Exports work like the panel's: they use the document's saved settings and styles, your font mappings and shadow/animation libraries, and they save the settings back into the document. Open the panel afterwards and you'll see them. Images are processed the same way too, including WebP encoding and [chunked images](../chunked-images/).
+
+<Aside type="note">
+  Illustrator runs one script at a time, so Illustrator is busy while an export runs. The assistant can't cancel an export: it stops after 10 minutes, or after `timeoutSeconds` if the assistant sets it.
+</Aside>

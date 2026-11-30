@@ -47,7 +47,9 @@ export const checkWebpSupport = () =>
     }
   })());
 
-type Encode = (data: ImageData, quality: number) => Promise<Uint8Array>;
+// decoded RGBA: an ImageData in the panel, a plain object from the MCP server
+export type Pixels = Pick<ImageData, "data" | "width" | "height">;
+export type Encode = (data: Pixels, quality: number) => Promise<Uint8Array>;
 
 // libwebp leaves out the alpha channel itself when every pixel is opaque
 const encodeOnMainThread: Encode = async (data, quality) => {
@@ -325,7 +327,7 @@ async function decode(path: string) {
 
 async function finish(
   job: RasterJob,
-  data: ImageData,
+  data: Pixels,
   opaque: boolean,
   encode: Encode,
   outputFiles: string[],
@@ -354,18 +356,22 @@ const fileName = (path: string) => path.split(/[\\/]/).pop()!;
 // that came out fully transparent (and patches them out of the .svelte file),
 // and rewrites opaque png24 tiles without an alpha channel.
 // Jobs run in parallel lanes (see laneCount). onProgress runs as each job
-// finishes (drives the export's progress bar).
+// finishes (drives the export's progress bar). io replaces the browser-only
+// decode and encoder outside the panel (the MCP server, in Node).
 export async function processRasterJobs(
   jobs: RasterJob[],
   onProgress?: (done: number, total: number, title: string) => unknown,
+  io?: { decode: (path: string) => Promise<Pixels>; encode?: Encode },
 ) {
+  const decodeFile = io?.decode ?? decode;
   const failed: RasterJob[] = [];
   const outputFiles: string[] = [];
   let converted = 0;
   let droppedTiles = 0;
   let keptAsPng = 0;
   const webpOk =
-    !jobs.some((j) => j.format === "webp") || (await checkWebpSupport());
+    !jobs.some((j) => j.format === "webp") ||
+    (io ? !!io.encode : await checkWebpSupport());
   // svelte path -> [from, to] file-name swaps, applied at the end
   const relinks = new Map<string, [string, string][]>();
   const relink = (job: RasterJob, from: string, to: string) => {
@@ -402,10 +408,13 @@ export async function processRasterJobs(
   const tiles = new Map<string, { jobs: RasterJob[]; clear: boolean }>();
   const deferred: RasterJob[] = [];
 
-  const lanes = Array.from(
-    { length: Math.min(laneCount(), jobs.length) },
-    makeWorkerLane,
-  );
+  const encodeDeferred = io?.encode ?? encodeOnMainThread;
+  const lanes: Lane[] = io
+    ? [{ encode: io.encode ?? encodeOnMainThread, close: () => {} }]
+    : Array.from(
+        { length: Math.min(laneCount(), jobs.length) },
+        makeWorkerLane,
+      );
   let next = 0;
   let done = 0;
   const report = async (job: RasterJob) => {
@@ -430,7 +439,7 @@ export async function processRasterJobs(
       return;
     }
     try {
-      const data = await decode(job.src);
+      const data = await decodeFile(job.src);
       const { clear, opaque } = scanAlpha(data.data);
       if (job.tile) {
         const key = `${job.svelte}\n${job.tile.id}\n${job.tile.varKey}`;
@@ -486,9 +495,9 @@ export async function processRasterJobs(
       try {
         await finish(
           job,
-          await decode(job.src),
+          await decodeFile(job.src),
           false,
-          encodeOnMainThread,
+          encodeDeferred,
           outputFiles,
         );
         succeeded(job);

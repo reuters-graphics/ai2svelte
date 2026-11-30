@@ -19,7 +19,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/js/__tests__/setup.ts'],
-    include: ['src/js/**/*.test.ts'],
+    include: ['src/js/**/*.test.ts', 'src/mcp/**/*.test.ts'],
   },
   resolve: {
     // Without 'browser', Vite resolves the Svelte package to its server-side
