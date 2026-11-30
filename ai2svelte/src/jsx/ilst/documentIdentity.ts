@@ -16,6 +16,8 @@ export function isDocumentOpen(doc: Document): boolean {
 export function documentIdentity(doc?: Document): string {
   try {
     if (doc === undefined) doc = app.activeDocument;
+    // an unsaved document has no path, but its fullName is "/Untitled-1"
+    if (!String(doc.path)) return "";
     const path = String(doc.fullName.fsName);
     if (!path) return "";
     for (let i = sessions.length - 1; i >= 0; i--) {

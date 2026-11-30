@@ -1622,6 +1622,9 @@ export function main(settingsArg) {
   }
 
   function showCompletionAlert() {
+    // silent: the caller reads errors/warnings from the return value (the MCP
+    // server) -- a modal alert would block it until someone clicks OK
+    if (settingsArg.silent) return;
     var rule = "\n================\n";
     var alertText, alertHed;
 
