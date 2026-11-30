@@ -15,9 +15,11 @@
 
   import Logo from "../../Components/Logo.svelte";
   import RunButton from "./RunButton.svelte";
+  import AiAssistantDialog from "./AiAssistantDialog.svelte";
   import { fly } from "svelte/transition";
 
   let { refreshSettings = () => {} } = $props();
+  let aiDialog: AiAssistantDialog | undefined = $state();
 
   $effect(() => {
     if (updateStatus.checked) return;
@@ -103,10 +105,17 @@
   <div id="credits">
     <Logo />
     <p id="about-line">{displayName} v{version} by {company}</p>
-    <button id="docs-link" onclick={() => openLinkInBrowser(DOCS_URL)}
-      >Read documentation</button
-    >
+    <div id="links">
+      <button class="text-link" onclick={() => openLinkInBrowser(DOCS_URL)}
+        >Read documentation</button
+      >
+      <span aria-hidden="true">·</span>
+      <button class="text-link" onclick={() => aiDialog?.open()}
+        >Connect AI assistant</button
+      >
+    </div>
   </div>
+  <AiAssistantDialog bind:this={aiDialog} />
 </div>
 
 <style lang="scss">
@@ -180,7 +189,13 @@
     letter-spacing: -0.05rem;
   }
 
-  #docs-link {
+  #links {
+    display: flex;
+    gap: 0.5rem;
+    color: var(--color-text-muted);
+  }
+
+  .text-link {
     background: none;
     border: none;
     padding: 0;
