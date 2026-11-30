@@ -65,6 +65,8 @@ pnpm format     # Prettier --write over src/ (format:check to verify only)
 pnpm test:visual  # Visual regression test — see Visual Regression Testing below
 pnpm test:persistence  # Styles/settings survive close+reopen — see Persistence Testing below
 pnpm test:text   # Text tab scan/replace against real Illustrator (local-only, needs pnpm build)
+pnpm build:mcp  # Bundle the MCP server (src/mcp) — also run by build/zxp/zip
+pnpm test:mcp   # MCP server against real Illustrator (local-only, needs pnpm build)
 ```
 
 Docs site (root):
@@ -163,6 +165,31 @@ relaunch. Guards the bug where `setVariable` wrote XMP to disk only and the
 next Illustrator save wrote the open-time XMP back over it (fixed in
 `dataOperations.ts` by mirroring into `doc.XMPString`).
 
+### MCP Server
+
+`src/mcp/` is a stdio MCP server that lets AI clients export the active
+document like the panel's Run button (user docs: `users/17-ai-assistants.mdx`).
+`pnpm build:mcp` bundles it with Vite (`vite.mcp.config.ts`) into
+`.mcp-build/mcp/server.mjs`; `pnpm build`/`zxp`/`zip` run that first and
+`copyAssets` ships it as `<extension>/mcp/server.mjs`, so it always loads the
+engine beside it (`../jsx/index.js`, or `AI2SVELTE_JSX`). It reuses panel
+modules (`cssUtils` mixins, `exportManifest`, `relinkImage`); the Vite config
+swaps their CEP-only imports for Node ones. It reaches Illustrator by running a
+temp `.jsx` through osascript `do javascript` (Windows: PowerShell COM
+`DoJavaScriptFile`, untested).
+
+It replays `RunButton.svelte`'s `runExport`: keep the two in step when the
+export flow changes. It runs the panel's image pass too
+(`processRasterJobs` with its `io` argument): `src/mcp/png.ts` decodes the
+PNG24s Illustrator writes (Node has no `createImageBitmap`), and the WebP
+encoder is the panel's own wasm, loaded from `<extension>/webp/`. The one
+behaviour difference: it passes `silent: true`, so the engine skips its modal
+completion alert, which would block the client until someone clicks OK.
+
+`pnpm test:mcp` (local-only, needs Illustrator and `pnpm build`) drives the
+built server over stdio against real Illustrator; unit tests are in
+`src/mcp/__tests__/`.
+
 ## Architecture: Two Runtimes
 
 The extension has two distinct execution environments that must be kept in mind at all times:
@@ -255,7 +282,7 @@ Requires:
 
 1. Bump version in `ai2svelte/package.json` (drives `cep.config.ts` via import)
 2. Add release notes to `src/content/docs/users/01-whats-new.mdx` (no CHANGELOG — `ai2svelte/CHANGELOG.md` is the Bolt CEP template's)
-3. On macOS with Illustrator: `pnpm build && pnpm test:visual && pnpm test:persistence` — all must pass
+3. On macOS with Illustrator: `pnpm build && pnpm test:visual && pnpm test:persistence && pnpm test:mcp` — all must pass
 4. Tag release on `main` — `.github/workflows/release.yml` drafts a GitHub release for the tag (no build; see below)
 5. Run `pnpm zxp` **on macOS** to build the signed `.zxp`, then attach it to the draft release (`gh release upload <tag> dist/zxp/*.zxp` or via the GitHub UI)
 

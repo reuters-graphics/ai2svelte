@@ -11,3 +11,4 @@ dist/cep
 scripts/visual-test/.output/
 test-results/
 playwright-report/
+.mcp-build/

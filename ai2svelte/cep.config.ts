@@ -60,7 +60,8 @@ const config: CEP_Config = {
     jsxBin: "off",
   },
   installModules: [],
-  copyAssets: ["public", "js/assets/images/backdrops"],
+  // "../.mcp-build/*": the MCP server (pnpm build:mcp) -> <extension>/mcp/
+  copyAssets: ["public", "js/assets/images/backdrops", "../.mcp-build/*"],
   copyZipAssets: [],
 };
 export default config;

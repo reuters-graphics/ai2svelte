@@ -10,9 +10,9 @@
   "scripts": {
     "dev": "vite",
     "watch": "tsc && vite build --watch true",
-    "build": "rimraf dist/* && tsc -p \"tsconfig-build.json\" && vite build --watch false",
-    "zxp": "rimraf dist/* && tsc -p \"tsconfig-build.json\" && cross-env ZXP_PACKAGE=true vite build --watch false",
-    "zip": "rimraf dist/* && tsc -p \"tsconfig-build.json\" && cross-env ZIP_PACKAGE=true vite build --watch false",
+    "build": "rimraf dist/* && pnpm build:mcp && tsc -p \"tsconfig-build.json\" && vite build --watch false",
+    "zxp": "rimraf dist/* && pnpm build:mcp && tsc -p \"tsconfig-build.json\" && cross-env ZXP_PACKAGE=true vite build --watch false",
+    "zip": "rimraf dist/* && pnpm build:mcp && tsc -p \"tsconfig-build.json\" && cross-env ZIP_PACKAGE=true vite build --watch false",
     "serve": "cross-env SERVE_PANEL=true vite preview",
     "symlink": "cross-env BOLT_ACTION=symlink vite",
     "delsymlink": "cross-env BOLT_ACTION=delsymlink vite",
@@ -36,7 +36,9 @@
     "test:visual": "pnpm test:visual:generate && playwright test && vitest run src/js/main/__tests__/ai2svelte-output.test.ts",
     "test:persistence": "node scripts/persistence-test.mjs",
     "test:watch": "vitest",
-    "test:ui": "vitest --ui"
+    "test:ui": "vitest --ui",
+    "build:mcp": "vite build --config vite.mcp.config.ts",
+    "test:mcp": "node scripts/mcp-test.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
