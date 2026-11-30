@@ -36,3 +36,11 @@ After installing, open the plugin from `Window` > `Extensions` in Illustrator.
 <Aside>
   If Illustrator was open during installation, restart it to load the plugin.
 </Aside>
+
+### First export
+
+1. Open and save an Illustrator document, then open the ai2svelte panel.
+2. Run ai2svelte from the `Home` tab by clicking **Run AI2SVELTE**.
+3. Find the generated `.svelte` component in `html_output_path` and exported images in `image_output_path`. Both paths are relative to the Illustrator document; see [ai2svelte settings](../ai2svelte-settings/) to review or change them.
+4. Import the generated component into your Svelte app. If it uses exported images, pass an `assetsPath` for their URL base; the [Snippets guide](../snippets/) shows this in a component example.
+5. See [Examples](../examples/) for more exported graphics, or [Tagged layers](../tagged-layers/) to learn how to control what gets exported.
