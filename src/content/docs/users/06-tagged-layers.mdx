@@ -75,8 +75,14 @@ For consistent results, leave the parent layer on Normal and apply blend modes t
 
 ### Artboard tags
 
+For a responsive graphic, make at least two artboards: a narrow one for phones, about 330px wide, and a wide one for desktop, about 1200px wide. Add more for other devices, such as tablet or large desktop. Each artboard's width in Illustrator is its breakpoint, and ai2svelte shows the artboard that fits the available width.
+
 You can also add directives to artboard names to control how each artboard is exported.
 
 For example, naming an artboard `Artboard1:600,fixed` makes it `fixed`-width and shows it only when the viewport is at least 600 pixels wide.
 
 Naming an artboard `Artboard2:image_only` exports only its images, leaving out text and other elements.
+
+### Skipping an artboard
+
+Start an artboard's name with a hyphen, for example `-Sketch`, to leave it out of the export. Use it to keep scratch or alternate artboards in the same document without exporting them.

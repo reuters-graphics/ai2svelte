@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Block } from "@reuters-graphics/graphics-components";
   import HeadlineComponent from "./ai2svelte/headline.svelte";
   import { Headline, Theme } from "@reuters-graphics/graphics-components";
 </script>
@@ -17,7 +18,9 @@
   </Theme>
 {/snippet}
 
+<Block width="fluid">
 <HeadlineComponent assetsPath="/ai2svelte/" hed={headline} />
+</Block>
 
 <style lang="scss">
   :global {

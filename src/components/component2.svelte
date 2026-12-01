@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Block } from "@reuters-graphics/graphics-components";
   import MapVideo from "./ai2svelte/mapVideo.svelte";
 </script>
 
@@ -13,7 +14,9 @@
   ></video>
 {/snippet}
 
+<Block width="fluid">
 <MapVideo assetsPath="/ai2svelte/" vid={video} />
+</Block>
 
 <style lang="scss">
   :global {

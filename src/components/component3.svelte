@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Block } from "@reuters-graphics/graphics-components";
   import Car from "./ai2svelte/3d.svelte";
   import { onMount } from "svelte";
 
@@ -52,12 +53,14 @@
   </div>
 {/snippet}
 
+<Block width="fluid">
 <Car
   assetsPath="/ai2svelte/"
   engine={engineSnippet}
   steering={steeringSnippet}
   wheel={wheelSnippet}
 />
+</Block>
 
 <style lang="scss">
   :global {

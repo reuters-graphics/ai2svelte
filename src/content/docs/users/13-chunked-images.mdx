@@ -20,24 +20,26 @@ Chunked export splits these images into a grid of smaller tiles as they're expor
 
 ### An example
 
-The opener of a Reuters story on Indonesia's haze is one artboard, 9,750 × 620 points. It fills the screen's height and pans sideways as you scroll. Most of the artwork is in `:png24` layers that move at different speeds.
+Example 7 uses a wide crop of the Ranikhet panorama, on a 9,750 × 620-point artboard. Ten peak names sit directly over the photograph; there is no headline or dek. Scroll to pan across the skyline.
+
+The photo is by [Harshit SR](https://commons.wikimedia.org/wiki/File:Panorama_of_Himalayas_from_Ranikhet.jpg) and licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It has been cropped and annotated; this adaptation is shared under the same license.
 
 {/* A plain <img>: astro:assets would turn the GIF into a still image. */}
 
 <img
-  src="../../images/chunked/opener-pan.gif"
+  src="../../images/chunked/ranikhet-pan.gif"
   width="640"
   height="360"
-  alt="Animation panning across the full width of the Indonesia haze opener: a silhouetted rainforest at dusk, then peat swamp, burning peatland and a smoky, cleared landscape"
+  alt="Animation panning across the labelled Himalayan panorama"
 />
 
 <LinkCard
-  title="Example 8"
-  href="../../example8/"
-  description="Scroll through this opener, exported with chunking on at 1x to keep the download small, and download its Illustrator file."
+  title="Example 7"
+  href="../../example7/"
+  description="Pan across a wide Himalayan panorama with annotated peak names and download its Illustrator file."
 />
 
-With 2x images, the artboard and its widest layers export at **19,500 × 1,240 pixels**. That's 24 million pixels each, about 97 MB per image once decoded. The whole artboard is over 11,000 pixels wide on a laptop screen, and the first screen shows only the left ninth of it.
+At 2x, the artboard's full pixel grid is **19,500 × 1,240**. A single image that size would take about 97 MB to decode, but the 4,096-pixel chunk limits apply after scaling, so it would be split into smaller tiles. The downloadable Example 7 file uses 1x images and has its settings saved in the Illustrator document.
 
 ---
 
@@ -50,6 +52,8 @@ With 2x images, the artboard and its widest layers export at **19,500 × 1,240 p
   3. Set both to the largest tile size you want, in pixels. `4096` is a good default.
   4. Run ai2svelte.
 </Steps>
+
+Example 7's downloadable `.ai` already has these settings saved in its document metadata. Open it in Illustrator and check the `Settings` tab to see the same route in use; running ai2svelte exports the tiles from that document.
 
 <Image
   src={Chunk_Settings}
@@ -75,7 +79,7 @@ Both settings are off (`0`) by default. Set one to `0` to split in one direction
 
 Chunking only changes how images are cut up. A very wide artboard needs a few more settings so that it shows up and isn't clipped.
 
-**Set the breakpoint in the artboard name.** By default, ai2svelte uses each artboard's width as its breakpoint. A 9,750-point artboard would only appear on screens at least 9,750 pixels wide, which means almost never. Add an [artboard tag](../tagged-layers/#artboard-tags) to the artboard name to set the breakpoint yourself. For example, naming the artboard `xl:1200` shows it from 1,200 pixels up.
+**Set the breakpoint in the artboard name.** By default, ai2svelte uses each artboard's width as its breakpoint. A 7,000-point artboard would only appear on screens at least 7,000 pixels wide, which means almost never. Add an [artboard tag](../tagged-layers/#artboard-tags) to the artboard name to set the breakpoint yourself. For example, naming the artboard `xl:1200` shows it from 1,200 pixels up.
 
 **Change these settings** from their defaults:
 
@@ -90,38 +94,35 @@ If the graphic should fill the screen's height and pan sideways, as the above ex
 
 ### What you get
 
-Each image is cut into equal columns that fit the limit. Take `fg:png24`, the opener's foreground, a `:png24` tagged layer that runs the full 19,500 pixels. With both limits at `4096` it becomes five tiles of about 3,900 pixels each:
+The artboard image here is 9,750 pixels wide at 1x. With both limits at `4096`, ai2svelte exports three JPEG tiles, each about 3,250 pixels wide. Its seam handling adjusts the exact boundaries slightly: the exported widths are 3,249, 3,249 and 3,254 pixels.
 
 {/* A plain <img>: astro:assets would turn the GIF into a still image. */}
 
 <img
-  src="../../images/chunked/opener-tile-grid.gif"
+  src="../../images/chunked/ranikhet-tile-grid.gif"
   width="1200"
   height="500"
-  alt="Animation of the fg:png24 layer: the whole 19,500-pixel panorama on one line, dashed lines cutting it into five tiles, the tiles stacking into a pile, then laid out in two rows with labels r0c0 to r0c4."
+  alt="Animation of the artboard image: the whole 9,750-pixel Himalayan panorama on one line, dashed lines cutting it into three tiles, the tiles stacking into a pile, then laid out in two rows with labels r0c0 to r0c2."
 />
 
-Every image is split on its own. The artboard image and each tagged layer get their own tiles, and the browser stacks them back up in order:
+Every image is split on its own. The artboard image and each `:png`, `:png24` and `:webp` tagged layer get their own tiles, and the browser stacks them back up in order. Example 7 has no tagged layers, so only the artboard image is split. If it had parallax layers, each would become its own set of tiles. Text stays live HTML on top and is never chunked:
 
 {/* A plain <img>: astro:assets would turn the GIF into a still image. */}
 
 <img
-  src="../../images/chunked/opener-layers.gif"
+  src="../../images/chunked/ranikhet-layers.gif"
   width="720"
   height="405"
-  alt="Animation building one screen of the opener layer by layer: the artboard image (a jpg in five tiles), then bg3:png24, bg2:png24 and fg:png24 on top, each with a dashed line marking where two of its tiles meet."
+  alt="Animation building one screen of Example 7: the artboard image's tiles r0c1 and r0c2 fade in on either side of a dashed seam, then the peak names Sunanda Devi, Panwali Dwar and Nanda Khat appear on top as HTML text, and the seam marker fades away."
 />
 
-In the opener, the artboard image and `fg` become five tiles each, `bg2` four and `bg3` three.
-
-| | One image per layer | Chunked at 4096 |
+| | One image | Chunked at 4096 |
 | --- | --- | --- |
-| Largest image | 19,500 × 1,240 px (24 MP) | 3,906 × 1,240 px (4.8 MP) |
-| Memory to decode it | ~97 MB | ~19 MB |
-| Image files | 18 | 31 |
-| Total download | 61.5 MB | 60.7 MB |
+| Largest raster | 9,750 × 620 px (6.0 MP) | 3,254 × 620 px (2.0 MP) |
+| Approx. memory to decode the largest raster | ~24 MB | ~8 MB per tile |
+| Image files | 1 | 3 |
 
-The download stays about the same size: there are more files, but no extra pixels. The gain is that the browser never has to hold a 97 MB image at once.
+The tiles contain nearly the same total pixels as the original image (with a slight overlap at seams), so chunking does not by itself reduce total decoded memory when every tile is loaded. It limits each image's dimensions; with lazy loading enabled, tiles outside the reader's view can also be deferred. The three JPEG tiles total about 2.2 MB.
 
 #### Output files
 
@@ -130,10 +131,10 @@ Tiles are saved to a `chunks` folder next to where the image would have gone, na
 ```
 images/graphics/
 ├── chunks/
-│   ├── opener-xl-r0c0.jpg
-│   ├── opener-xl-r0c1.jpg
-│   └── …
-└── tagged/opener/chunks/
+│   ├── chunkedPanorama-Artboard_1-r0c0.jpg
+│   ├── chunkedPanorama-Artboard_1-r0c1.jpg
+│   └── chunkedPanorama-Artboard_1-r0c2.jpg
+└── tagged/chunkedPanorama/chunks/   (tagged layers, if any)
     ├── layer-fg-xl-r0c0.png
     ├── layer-fg-xl-r0c1.png
     └── …
@@ -149,11 +150,11 @@ Each export deletes the previous export's tiles. If you change the limits, or tu
 
 Tiles load the same way ai2svelte's regular images do: through CSS, per breakpoint. Only the tiles of the artboard on screen are downloaded, and artboards for other screen sizes never load theirs. By default, all of the current artboard's tiles download when the page loads.
 
-Set `use_lazy_loader: true` to load each tile only as it comes near the screen, which is usually half a screen ahead. On a wide panorama, readers then download only the part they actually scroll to. Images load after the page's JavaScript runs, so for an opener at the top of the page also set `priority_fetch: true`. Its top row of tiles then loads straight away.
+Set `use_lazy_loader: true` to load each tile only as it comes near the screen, which is usually half a screen ahead. On a wide chart, readers then download only the part they actually scroll to. Images load after the page's JavaScript runs, so for an opener at the top of the page also set `priority_fetch: true`. Its top row of tiles then loads straight away.
 
-If the panorama pans inside an element that clips it (`overflow: hidden`, `contain: paint`), tiles load only once they're on screen. To load them earlier, see [`check()`](../ai2svelte-settings-reference/#use_lazy_loader).
+If a wide graphic pans inside an element that clips it (`overflow: hidden`, `contain: paint`), tiles load only once they're on screen. To load them earlier, see [`check()`](../ai2svelte-settings-reference/#use_lazy_loader).
 
-With `use_2x_images_if_possible: both`, every tile is exported at 1x and at 2x (`opener-xl-r0c0.jpg` and `opener-xl-r0c0@2x.jpg`). Each screen downloads only the size it needs: standard screens get the 1x tiles, and retina screens get the 2x ones.
+With `use_2x_images_if_possible: both`, every tile is exported at 1x and at 2x (`chunkedPanorama-Artboard_1-r0c0.jpg` and `chunkedPanorama-Artboard_1-r0c0@2x.jpg`). Each screen downloads only the size it needs: standard screens get the 1x tiles, and retina screens get the 2x ones.
 
 Because each tile is a separate, smaller image, the browser can decode the tiles near the screen first. It never needs a single texture the size of the whole panorama.
 
@@ -173,13 +174,13 @@ JPG tiles are never skipped, because empty areas in a JPG show the artboard's ba
 
 ### Seams
 
-Tiles are placed so they meet exactly, and the joins don't show. Here is the spot where the opener's artboard image and its `fg:png24` layer are both cut, from tile `r0c0` to `r0c1`:
+Tiles are placed so they meet exactly, and the joins don't show. Here is the join between tiles `r0c0` and `r0c1` of the artboard image, close up:
 
 <img
-  src="../../images/chunked/opener-seam.gif"
+  src="../../images/chunked/ranikhet-seam.gif"
   width="736"
   height="880"
-  alt="Looping animation in three stages, on a close-up of the opener's forest floor. 1: the view from a single image. 2: the view splits at the cut and the halves slide apart into tiles r0c0 and r0c1. 3: the tiles slide back together and look identical to the single image; a dotted line marks where the seam is, since it isn't visible on the page."
+  alt="Looping animation in three stages, on a close-up of a snowy ridge. 1: the view from a single image. 2: the view splits at the cut and the halves slide apart into tiles r0c0 and r0c1. 3: the tiles slide back together and look identical to the single image; a dotted line marks where the seam is, since it isn't visible on the page."
 />
 
 ai2svelte handles this in a few ways:
@@ -198,6 +199,6 @@ ai2svelte handles this in a few ways:
 
 ### When to use it
 
-Use chunked images when a single exported image is much bigger than any screen it will be shown on, typically more than about 4,000 pixels in either direction. Panoramas and long scrolling illustrations are the main cases.
+Use chunked images when a single exported image is much bigger than any screen it will be shown on, typically more than about 4,000 pixels in either direction. Wide charts, panoramas and long scrolling illustrations are common cases.
 
 For graphics that fit on a screen, leave chunking off. Splitting a small image only adds files.

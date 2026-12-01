@@ -19,6 +19,10 @@ A snippet is a tagged layer that marks a placeholder in your artwork. When you u
 
 Create a layer in Illustrator and add `:snippet` to the end of its name. The part before the tag becomes a prop on the generated Svelte component.
 
+<Aside type="note">
+The part before `:snippet` must be a valid JavaScript identifier because it becomes a component prop. Snippet layers with invalid names are skipped with a warning.
+</Aside>
+
 For example, a layer named `video:snippet` creates a `video` prop. Pass it a Svelte snippet when you use the component:
 
 ```svelte

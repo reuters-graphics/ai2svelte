@@ -1,6 +1,14 @@
 ---
-import Component from '../components/component9.svelte'
-import ExampleFrame from '../components/ExampleFrame.astro'
+import Component from "../components/component9.svelte";
+import ExampleFrame from "../components/ExampleFrame.astro";
+
+const languages = [
+  { code: "en", label: "EN", name: "English" },
+  { code: "ja", label: "JA", name: "日本語" },
+  { code: "hi", label: "HI", name: "हिन्दी" },
+  { code: "fr", label: "FR", name: "Français" },
+  { code: "el", label: "EL", name: "Ελληνικά" },
+];
 ---
 
 <html lang="en">
@@ -9,11 +17,19 @@ import ExampleFrame from '../components/ExampleFrame.astro'
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="generator" content={Astro.generator} />
-    <title>ai2svelte Example 9</title>
+    <link
+      rel="stylesheet"
+      href="https://katagami.kevinliu.studio/fonts/katagami.css"
+    />
+    <title>How a heat dome traps a city | ai2svelte Example 9</title>
   </head>
   <body>
-    <ExampleFrame file="winterSky.ai" component="component9.svelte">
-        <Component client:load/>
+    <ExampleFrame
+      file="heatdome.ai"
+      component="component9.svelte"
+      languages={languages}
+    >
+      <Component client:load />
     </ExampleFrame>
   </body>
   <style>

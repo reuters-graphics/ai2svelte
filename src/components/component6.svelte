@@ -1,52 +1,35 @@
 <script lang="ts">
-  import Fire from "./ai2svelte/fire.svelte";
-  import { onMount } from "svelte";
-
-  let screenWidth = $state(0);
-  let screenHeight = $state(0);
-  let progress: number = 0;
-
-  let graphicEle: HTMLDivElement | null | undefined = $state(undefined);
-  let graphicHeight: number | undefined = $state(undefined);
-
-  let swirImage: HTMLElement | null | undefined = undefined;
-  let activeArtboard: HTMLElement | null | undefined = $state(undefined);
-
-  function getSWIRImage() {
-    swirImage = activeArtboard?.querySelector(`#g-png-layer-swir`);
-    swirImage?.style.setProperty(
-      "mask-image",
-      `linear-gradient(to bottom, black 0%, transparent 0%, transparent 100%)`,
-    );
-  }
-
-  function handleScroll() {
-    if (!graphicEle || !graphicHeight) return;
-
-    const boundingRect = graphicEle.getBoundingClientRect();
-    const top = boundingRect.top;
-
-    if (top < 0) {
-      progress = -top / (graphicHeight - screenHeight * 1);
-    }
-
-    if (swirImage) {
-      swirImage.style.maskImage = `linear-gradient(to bottom, black 0%, black ${progress * 100 - 2}%, transparent ${progress * 100 + 2}%, transparent 100%)`;
-    }
-  }
-
-  onMount(() => {
-    window.addEventListener("scroll", handleScroll);
-  });
-
-  function onArtboardChange(artboard) {
-    activeArtboard = artboard;
-    getSWIRImage();
-  }
+  import { Block } from "@reuters-graphics/graphics-components";
+  import DynamicText from "./ai2svelte/dynamicText.svelte";
 </script>
 
-<svelte:window bind:innerWidth={screenWidth} bind:innerHeight={screenHeight} />
+<Block width="fluid">
+  <DynamicText
+    debugTaggedText={true}
+    assetsPath="/ai2svelte/"
+    taggedText={{
+      text: {
+        myTag: {
+          text1: `This is a :text layer with a dynamic value from Svelte!
+		  
+		  The width of the text box, along with the styling, remains the same as in Illustrator.`,
+        },
+      },
+      htext: {
+        myTag2: {
+          text2: `This is an <span style="background-color: lightblue; color: dodgerblue; border-radius: 4px; padding: 2px 8px;">:htext</span> layer with a dynamic value from Svelte!<br/><br/>:htext allows you to inject <span class="images">
+			<img style="width: 48px; aspect-ratio: 1; padding: 0; border-radius: 48px; border: 3px solid #fff;" src="https://picsum.photos/200/300?random=1" alt="Example Image" />
+			<img style="width: 48px; aspect-ratio: 1; padding: 0; margin: 0px -24px; border-radius: 48px; border: 3px solid #fff;" src="https://picsum.photos/200/300?random=2" alt="Example Image" />
+			<img style="width: 48px; aspect-ratio: 1; padding: 0; border-radius: 48px; border: 3px solid #fff;" src="https://picsum.photos/200/300?random=3" alt="Example Image" />
+			</span> raw HTML content.`,
+        },
+      },
+    }}
+  />
+</Block>
 
-<div bind:this={graphicEle} bind:clientHeight={graphicHeight}>
-  <Fire assetsPath="/ai2svelte/" {onArtboardChange} />
-</div>
+<style lang="scss">
+  :global(.images) {
+    display: inline;
+  }
+</style>

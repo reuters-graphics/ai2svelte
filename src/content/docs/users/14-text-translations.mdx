@@ -1,6 +1,6 @@
 ---
 title: Manual text translations
-description: Translate Illustrator text once and switch languages in your exported component.
+description: Batch edit repeated Illustrator text, translate it once and switch languages in your exported component.
 slug: users/text-translations
 sidebar:
   order: 114
@@ -9,23 +9,73 @@ sidebar:
     class: experimental-badge
 ---
 
+import StyledTextDemo from "../../../../public/images/text-editing-styles.gif";
+import AddLanguageDemo from "../../../../public/images/text-translations-add-language.gif";
+import PreviewLanguageDemo from "../../../../public/images/text-translations-preview-language.gif";
+
 Need a French version of a graphic? Translate each text object once in the Text tab, then choose a language in the exported component to render a particular language. Translations are stored in the Illustrator document itself.
+
+The Text tab also lets you find and batch edit repeated text across artboards, so the Illustrator text and its translations stay in step.
+
+## Find and edit text
+
+The Text tab groups repeated text across artboards. Each result shows how many matches it contains. A warning means some copies differ slightly in capitalization, line breaks, spacing, quotes, dashes or ellipses; applying a replacement makes all copies match.
+
+Use **Show all text** to include text that appears only once, or **Show repeated text only** to return to repeated text. Search with **Search text…** to filter the results.
+
+Select a result to open **Edit text**. Choose **Source** in **Language** to update the Illustrator text. A source text edit applies to every copy in the group.
 
 ## Add languages
 
-In the Text tab, select "Preview language" and choose **Manage languages** to add a new target language. Use a BCP 47 language tag such as `fr`, `fr-CA` or `zh-Hant-TW`. English (`en`) is the default source language; change it if your Illustrator text is in another language.
+In the Text tab, select "Preview language" and choose **Manage languages** to add a new target language. Use a BCP 47 language tag such as `fr`, `fr-CA` or `zh-Hant-TW`. English (`en`) is the default source language: the language your Illustrator text is written in. If that label is wrong, choose **Change** next to the source and pick a language that hasn't been added yet. The source can't be removed or swapped with a translation language.
 
-The exported component defaults to the source language. When a configured non-source language is selected, text without a saved translation renders blank. Changing the source language changes the declaration, not the text, so review existing translations afterward. Removing a language also deletes its translations.
+<img
+  src={AddLanguageDemo.src}
+  width={AddLanguageDemo.width}
+  height={AddLanguageDemo.height}
+  loading="lazy"
+  alt="Animation: in the Text tab, the user opens the Preview language menu and chooses Manage languages. The Document languages dialog lists English (en) as the source, with French, German, Spanish and Japanese as translation languages. The user selects Hindi, clicks Add and then Done. The language count goes from 5 to 6, and hovering the info icon shows each language's translation progress, with Hindi at 0%."
+/>
+
+The exported component defaults to the source language. When a configured non-source language is selected, text without a saved translation renders blank. Changing the source language only relabels it: Illustrator text and saved translations stay as they are. Removing a translation language deletes its translations.
 
 ## Translate the text
 
-For finding and editing repeated text across artboards, see [Batch edit text](../text-editing/). Open a text card, choose a target in **Language**, enter the translation and select **Save translation**. One translation is used for every copy in the group.
+Open a text card, choose a target in **Language**, enter the translation and select **Save translation**. One translation is used for every copy in the group. Choose **Clear translation** to remove the translation for that language.
 
-For how to preserve inline styles while editing, see [Batch edit text](../text-editing/). Choose **Clear translation** to remove the translation for that language. If you change the source wording or formatting in Illustrator, make sure you change the translation as well. It's suggested to review all translations after making source changes.
+If you change the source wording or formatting, review its translations too. They may need updating to match.
+
+## Preserve inline styles
+
+Numbered style marks keep the corresponding highlighted inline style around the text between them, in both source text and translations:
+
+```text
+<1>styled words</1>
+```
+
+You can keep or move the marks while editing. To apply a style to new text, select the text and choose its numbered style chip. Remove the marks to use the normal style. Styles cannot be nested. To type a literal tag such as `<1>`, escape its opening angle bracket with a backslash: `\<1>`.
+
+<img
+  src={StyledTextDemo.src}
+  width={StyledTextDemo.width}
+  height={StyledTextDemo.height}
+  loading="lazy"
+  alt="Animation: the artwork text 'Rents rose 12% in March' has two styled words, shown in the panel as 'Rents rose <1>12%</1> in <2>March</2>' with style chips 1 and 2. Editing the text inside the marks to 18% and April updates the artwork with the styles kept. Switching the language to Spanish, the user types the translation, selects '18%' and 'abril', and applies style chips 1 and 2, so the translation keeps the same styles."
+/>
 
 ## Preview a language
 
+Hover the ⓘ icon beside the language count to see how much of each language is translated. The percentages count only text that appears more than once in the document.
+
 Choose a target language in **Preview language** to see it on the Illustrator canvas. The preview is a temporary copy of a saved `.ai` document; pending changes are saved before it opens. Text without a translation stays in the source language (for the preview only) and is marked red and underlined making it easy to identify missing translations.
+
+<img
+  src={PreviewLanguageDemo.src}
+  width={PreviewLanguageDemo.width}
+  height={PreviewLanguageDemo.height}
+  loading="lazy"
+  alt="Animation: an Illustrator chart titled 'River levels hit a 30-year high' sits beside the ai2svelte Text tab. The user picks français (fr) in Preview language and the canvas shows the chart fully in French. Picking español (es) shows the Spanish headline, subtitle and day labels, while the three untranslated texts stay in English, marked red and underlined. Picking the English source returns to the original document."
+/>
 
 You can still edit and save translations in the extension. Saving updates the original document and refreshes the preview. Canvas edits to the temporary copy are discarded when you switch languages, save translations or leave the Text tab. Choose **Source** in the picker or **Return to original** to close it. Export is unavailable during preview.
 
@@ -52,6 +102,18 @@ Translations keep the source text's font and inline styles. For a language that 
 
 #g-big-map-box [lang="hi"] {
   font-family: "Noto Sans Devanagari", sans-serif;
+}
+```
+
+See [Example 9](../../example9/) for a heat dome explainer in English, Japanese, Hindi, French and Greek. Its Styles-tab CSS sets a [Katagami](https://katagami.kevinliu.studio/) font for each language:
+
+```scss
+#g-heatdome-box[lang="fr"] p {
+  font-family: "Katagami Text", serif;
+}
+
+#g-heatdome-box:is([lang="el"], [lang="hi"], [lang="ja"]) p {
+  font-family: "Katagami Sans", sans-serif;
 }
 ```
 

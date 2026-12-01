@@ -1,34 +1,95 @@
 <script lang="ts">
-  import DynamicText from "./ai2svelte/dynamicText.svelte";
+  import { Block } from "@reuters-graphics/graphics-components";
+  import Panorama from "./ai2svelte/chunkedPanorama.svelte";
+
+  let section: HTMLElement | undefined = $state();
+  let artboard: HTMLElement | undefined;
+  let screenWidth = $state(0);
+  let artboardWidth = $state(0);
+  let progress = $state(0);
+
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+  const measure = () => {
+    if (artboard) artboardWidth = artboard.offsetWidth;
+    if (!section) return;
+    const scrollable = section.offsetHeight - innerHeight;
+    const top = -section.getBoundingClientRect().top;
+    progress = scrollable > 0 ? clamp01(top / scrollable) : 0;
+  };
+
+  let x = $derived(
+    Math.round(progress * Math.max(0, artboardWidth - screenWidth)),
+  );
+
+  const onArtboardChange = (el: HTMLElement) => {
+    artboard = el;
+    measure();
+  };
 </script>
 
-<div>
-  <DynamicText
-    debugTaggedText={true}
-    assetsPath="/ai2svelte/"
-    taggedText={{
-      text: {
-        myTag: {
-          text1: `This is a :text layer with a dynamic value from Svelte!
-		  
-		  The width of the text box, along with the styling, remains the same as in Illustrator.`,
-        },
-      },
-      htext: {
-        myTag2: {
-          text2: `This is an <span style="background-color: lightblue; color: dodgerblue; border-radius: 4px; padding: 2px 8px;">:htext</span> layer with a dynamic value from Svelte!<br/><br/>:htext allows you to inject <span class="images">
-			<img style="width: 48px; aspect-ratio: 1; padding: 0; border-radius: 48px; border: 3px solid #fff;" src="https://picsum.photos/200/300?random=1" alt="Example Image" />
-			<img style="width: 48px; aspect-ratio: 1; padding: 0; margin: 0px -24px; border-radius: 48px; border: 3px solid #fff;" src="https://picsum.photos/200/300?random=2" alt="Example Image" />
-			<img style="width: 48px; aspect-ratio: 1; padding: 0; border-radius: 48px; border: 3px solid #fff;" src="https://picsum.photos/200/300?random=3" alt="Example Image" />
-			</span> raw HTML content.`,
-        },
-      },
-    }}
-  />
-</div>
+<svelte:window
+  bind:innerWidth={screenWidth}
+  onscroll={measure}
+  onresize={measure}
+/>
+
+<Block width="fluid">
+<section bind:this={section} class="scroller">
+  <div class="stage">
+    <div class="pan" style:transform="translate3d({-x}px, 0, 0)">
+      <div
+        class="graphic"
+        role="img"
+        aria-label="A wide panorama of Himalayan peaks viewed from Ranikhet, with 10 peak names marked along the skyline."
+      >
+        <Panorama assetsPath="/ai2svelte/" {onArtboardChange} />
+      </div>
+    </div>
+    <p class="hint" class:done={progress > 0.02}>Scroll ↓</p>
+  </div>
+</section>
+</Block>
 
 <style lang="scss">
-  :global(.images) {
-    display: inline;
+  .scroller {
+    height: 1700vh;
+    background: #10232f;
+  }
+
+  .stage {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .pan {
+    height: 100%;
+    width: max-content;
+  }
+
+  .graphic {
+    height: 100%;
+    width: max-content;
+  }
+
+  .hint {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    margin: 0;
+    transform: translateX(-50%);
+    color: #fff;
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.16px;
+    letter-spacing: 0.4864px;
+    text-transform: uppercase;
+    opacity: 0.85;
+    transition: opacity 300ms ease;
+
+    &.done {
+      opacity: 0;
+    }
   }
 </style>

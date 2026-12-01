@@ -1,147 +1,55 @@
 <script lang="ts">
-  import Stock from "./ai2svelte/stock.svelte";
-  import { onMount } from "svelte";
   import { Block } from "@reuters-graphics/graphics-components";
-</script>
+  import Fire from "./ai2svelte/fire.svelte";
+  import { onMount } from "svelte";
 
-{#snippet rippleSnippet()}
-  <!-- TradingView Widget BEGIN -->
-  <div class="tradingview-widget-container">
-    <div class="tradingview-widget-container__widget"></div>
-    <div class="tradingview-widget-copyright">
-      <a
-        href="https://www.tradingview.com/symbols/KRAKEN-XRPUSD/?exchange=KRAKEN"
-        rel="noopener nofollow"
-        target="_blank"
-        ><span class="blue-text">XRPUSD chart by TradingView</span></a
-      >
-    </div>
-    <script
-      type="text/javascript"
-      src="https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js"
-      async
-    >
-  {
-  "symbol": "KRAKEN:XRPUSD",
-  "chartOnly": false,
-  "dateRange": "1D",
-  "noTimeScale": false,
-  "colorTheme": "dark",
-  "isTransparent": false,
-  "locale": "en",
-  "width": 320,
-  "autosize": false,
-  "height": 200
-}
-    </script>
-  </div>
-  <!-- TradingView Widget END -->
-{/snippet}
+  let screenWidth = $state(0);
+  let screenHeight = $state(0);
+  let progress: number = 0;
 
-{#snippet bitcoinSnippet()}
-  <!-- TradingView Widget BEGIN -->
-  <div class="tradingview-widget-container">
-    <div class="tradingview-widget-container__widget"></div>
-    <div class="tradingview-widget-copyright">
-      <a
-        href="https://www.tradingview.com/symbols/BITSTAMP-BTCUSD/?exchange=BITSTAMP"
-        rel="noopener nofollow"
-        target="_blank"
-        ><span class="blue-text">BTCUSD chart by TradingView</span></a
-      >
-    </div>
-    <script
-      type="text/javascript"
-      src="https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js"
-      async
-    >
-  {
-  "symbol": "BITSTAMP:BTCUSD",
-  "chartOnly": false,
-  "dateRange": "1D",
-  "noTimeScale": false,
-  "colorTheme": "dark",
-  "isTransparent": false,
-  "locale": "en",
-  "width": 320,
-  "autosize": false,
-  "height": 200
-}
-    </script>
-  </div>
-  <!-- TradingView Widget END -->
-{/snippet}
+  let graphicEle: HTMLDivElement | null | undefined = $state(undefined);
+  let graphicHeight: number | undefined = $state(undefined);
 
-{#snippet ethereumSnippet()}
-  <!-- TradingView Widget BEGIN -->
-  <div class="tradingview-widget-container">
-    <div class="tradingview-widget-container__widget"></div>
-    <div class="tradingview-widget-copyright">
-      <a
-        href="https://www.tradingview.com/symbols/BITSTAMP-ETHUSD/?exchange=BITSTAMP"
-        rel="noopener nofollow"
-        target="_blank"
-        ><span class="blue-text">ETHUSD chart by TradingView</span></a
-      >
-    </div>
-    <script
-      type="text/javascript"
-      src="https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js"
-      async
-    >
-  {
-  "symbol": "BITSTAMP:ETHUSD",
-  "chartOnly": false,
-  "dateRange": "1D",
-  "noTimeScale": false,
-  "colorTheme": "dark",
-  "isTransparent": false,
-  "locale": "en",
-  "width": 320,
-  "autosize": false,
-  "height": 200
-}
-    </script>
-  </div>
-  <!-- TradingView Widget END -->
-{/snippet}
+  let swirImage: HTMLElement | null | undefined = undefined;
+  let activeArtboard: HTMLElement | null | undefined = $state(undefined);
 
-<Block width="normal">
-  <Stock
-    assetsPath="/ai2svelte/"
-    ripple={rippleSnippet}
-    bitcoin={bitcoinSnippet}
-    ethereum={ethereumSnippet}
-  />
-</Block>
+  function getSWIRImage() {
+    swirImage = activeArtboard?.querySelector(`#g-png-layer-swir`);
+    swirImage?.style.setProperty(
+      "mask-image",
+      `linear-gradient(to bottom, black 0%, transparent 0%, transparent 100%)`,
+    );
+  }
 
-<style lang="scss">
-  :global {
-    .g-artboard {
-      overflow: unset !important;
+  function handleScroll() {
+    if (!graphicEle || !graphicHeight) return;
+
+    const boundingRect = graphicEle.getBoundingClientRect();
+    const top = boundingRect.top;
+
+    if (top < 0) {
+      progress = -top / (graphicHeight - screenHeight * 1);
     }
 
-    .g-ripple,
-    .g-bitcoin,
-    .g-ethereum {
-      .g-aiSnippet {
-        z-index: 4;
-        position: relative;
-        .tradingview-widget-container {
-          opacity: 0;
-          z-index: 5;
-          pointer-events: none;
-          position: relative;
-          transform: translate(0px, 20px);
-          transition: 0.4s ease-in-out;
-        }
-      }
-
-      .g-aiSnippet:hover {
-        .tradingview-widget-container {
-          opacity: 1;
-        }
-      }
+    if (swirImage) {
+      swirImage.style.maskImage = `linear-gradient(to bottom, black 0%, black ${progress * 100 - 2}%, transparent ${progress * 100 + 2}%, transparent 100%)`;
     }
   }
-</style>
+
+  onMount(() => {
+    window.addEventListener("scroll", handleScroll);
+  });
+
+  function onArtboardChange(artboard) {
+    activeArtboard = artboard;
+    getSWIRImage();
+  }
+</script>
+
+<svelte:window bind:innerWidth={screenWidth} bind:innerHeight={screenHeight} />
+
+<Block width="fluid">
+<div bind:this={graphicEle} bind:clientHeight={graphicHeight}>
+  <Fire assetsPath="/ai2svelte/" {onArtboardChange} />
+</div>
+</Block>

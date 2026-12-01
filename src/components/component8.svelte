@@ -1,154 +1,185 @@
 <script lang="ts">
-  import Panorama from "./ai2svelte/chunkedPanorama.svelte";
+  import { Block } from "@reuters-graphics/graphics-components";
+  import Sky from "./ai2svelte/winterSky.svelte";
 
-  // The artboard fills the screen's height (fit_mode: height) and is far wider
-  // than the screen, so scrolling down the page pans it sideways.
-  let section: HTMLElement | undefined = $state();
-  let artboard: HTMLElement | undefined;
-  let screenWidth = $state(0);
-  let artboardWidth = $state(0);
-  let progress = $state(0);
-  // Pan position where scrolling starts (0-1), so the headline slot is centred
-  // on screen at the top of the page
-  let start = $state(0);
+  // Each star carries its data as data-* attributes, written as notes in
+  // Illustrator's Attributes panel. The artboard fills the screen with
+  // fit_mode: cover.
 
-  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  let artboard: HTMLElement | undefined = $state();
+  let active: string | null = $state(null);
 
-  const measure = () => {
-    if (artboard) {
-      artboardWidth = artboard.offsetWidth;
-      const slot = artboard.querySelector<HTMLElement>(
-        innerWidth <= 600 ? "#g-snippet-headlinePhone" : "#g-snippet-headline",
+  const circles = () =>
+    Array.from(
+      artboard?.querySelectorAll<SVGCircleElement>("circle[data-star]") ?? [],
+    );
+
+  let star = $derived(circles().find((c) => c.dataset.star === active) ?? null);
+
+  // The nearest star to the pointer, so tiny stars are easy to hit
+  function nearest(e: MouseEvent, within: number) {
+    let best: string | null = null;
+    let bestD = within;
+    for (const c of circles()) {
+      const b = c.getBoundingClientRect();
+      const d = Math.hypot(
+        e.clientX - (b.left + b.width / 2),
+        e.clientY - (b.top + b.height / 2),
       );
-      const range = artboardWidth - innerWidth;
-      start =
-        slot && range > 0
-          ? clamp01(
-              (slot.offsetLeft + slot.offsetWidth / 2 - innerWidth / 2) / range,
-            )
-          : 0;
+      if (d < bestD) {
+        bestD = d;
+        best = c.dataset.star!;
+      }
     }
-    if (!section) return;
-    const scrollable = section.offsetHeight - innerHeight;
-    const top = -section.getBoundingClientRect().top;
-    progress = scrollable > 0 ? clamp01(top / scrollable) : 0;
-  };
+    return best;
+  }
 
-  // Whole pixels: a sub-pixel translate can show faint lines between
-  // transparent tiles (see the Chunked images docs page).
-  let x = $derived(
-    Math.round(
-      (start + (1 - start) * progress) *
-        Math.max(0, artboardWidth - screenWidth),
-    ),
-  );
-
-  const onArtboardChange = (el: HTMLElement) => {
-    artboard = el;
-    measure();
-  };
+  // The ring is the circle in the artwork's ring:div layer, with the zoomFade
+  // preset from the Styles tab. Move it onto the active star, in percent of
+  // the artboard so it follows the artwork as fit_mode: cover resizes it.
+  $effect(() => {
+    const ring = artboard?.querySelector<HTMLElement>("#g-div-ring-pulse");
+    if (!artboard || !ring) return;
+    ring.classList.toggle("on", !!star);
+    if (!star) return;
+    const b = star.getBoundingClientRect();
+    const a = artboard.getBoundingClientRect();
+    ring.style.left = `${((b.left + b.width / 2 - a.left) / a.width) * 100}%`;
+    ring.style.top = `${((b.top + b.height / 2 - a.top) / a.height) * 100}%`;
+    ring.style.setProperty("--c", star.getAttribute("fill"));
+  });
 </script>
 
-{#snippet headline()}
-  <div class="hed">
-    <h1>Chunked images</h1>
-    <p>
-      Scroll to pan across a 9,750-point-wide panorama. Each layer is exported
-      as tiles of up to 4,096 pixels.
+<Block width="fluid">
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div
+    class="stage"
+    onpointermove={(e) =>
+      e.pointerType === "mouse" && (active = nearest(e, 32))}
+    onpointerleave={() => (active = null)}
+    onclick={(e) => (active = nearest(e, 44))}
+  >
+    <p class="intro">
+      This artwork was designed in Illustrator with attributes set in the
+      Attributes panel. Hover over a star to see its exported attributes.
     </p>
-  </div>
-{/snippet}
 
-<svelte:window
-  bind:innerWidth={screenWidth}
-  onscroll={measure}
-  onresize={measure}
-/>
+    <Sky
+      assetsPath="/ai2svelte/"
+      onArtboardChange={(el: HTMLElement) => (artboard = el)}
+    />
 
-<section bind:this={section} class="scroller">
-  <div class="stage">
-    <div class="pan" style:transform="translate3d({-x}px, 0, 0)">
-      <Panorama
-        assetsPath="/ai2svelte/"
-        {headline}
-        headlinePhone={headline}
-        {onArtboardChange}
-      />
-    </div>
-    <p class="hint" class:done={progress > 0.02}>Scroll ↓</p>
+    {#if star}
+      <code class="card" aria-live="polite">
+        <span class="label">From Illustrator's Attributes panel</span>
+        {#each Object.entries(star.dataset) as [k, v] (k)}
+          <span class="row"
+            ><span class="k">data-{k}</span>=<span class="v">"{v}"</span></span
+          >
+        {/each}
+      </code>
+    {/if}
   </div>
-</section>
+</Block>
 
 <style lang="scss">
-  .scroller {
-    // ~1.4px of pan per px of scroll across the 9,750pt artboard
-    height: 1100vh;
-    background: #160f12;
-  }
-
   .stage {
-    position: sticky;
-    top: 0;
+    position: relative;
     height: 100vh;
+    height: 100svh;
     overflow: hidden;
+    background: #03050d;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .pan {
-    height: 100%;
-    width: max-content;
+  .stage :global(svg) {
+    pointer-events: none;
   }
 
-  // The artboard has a headline slot for phones and one for larger screens:
-  // show one at a time
-  @media (max-width: 600px) {
-    .pan :global(.g-headline) {
-      display: none;
-    }
-  }
-
-  @media (min-width: 601px) {
-    .pan :global(.g-headlinePhone) {
-      display: none;
-    }
-  }
-
-  .hed {
-    // the phone slot is wider than a phone screen
-    max-width: calc(100vw - 48px);
-    margin: 0 auto;
-    color: #fff;
-    font-family: system-ui, sans-serif;
-    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
-
-    h1 {
-      margin: 0 0 0.4em;
-      font-size: clamp(1.6rem, 3.2vh, 2.6rem);
-      line-height: 1.1;
-    }
-
-    p {
-      margin: 0;
-      font-size: clamp(0.9rem, 1.9vh, 1.15rem);
-      line-height: 1.4;
-    }
-  }
-
-  .hint {
-    position: absolute;
-    left: 50%;
-    bottom: 24px;
+  .intro {
+    // fixed: the stage is wider than the viewport, so its edges are off-screen
+    position: fixed;
+    z-index: 2;
+    top: 24px;
+    left: 24px;
+    max-width: 360px;
     margin: 0;
-    transform: translateX(-50%);
-    color: #fff;
-    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12.16px;
-    letter-spacing: 0.4864px;
-    text-transform: uppercase;
-    opacity: 0.85;
-    transition: opacity 300ms ease;
+    padding: 12px;
+    background: rgba(3, 5, 13, 0.7);
+    color: #c3cbe8;
+    font-family: "Geist Mono", ui-monospace, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.6;
+    pointer-events: none;
+  }
 
-    &.done {
-      opacity: 0;
+  // zoomFade animates opacity, so hide the ring with visibility instead
+  .stage :global(#g-div-ring-pulse) {
+    visibility: hidden;
+    pointer-events: none;
+    border-color: var(--c, #fff) !important;
+  }
+
+  .stage :global(#g-div-ring-pulse.on) {
+    visibility: visible;
+  }
+
+  .card {
+    position: fixed;
+    z-index: 2;
+    right: 24px;
+    bottom: 24px;
+    max-width: calc(100% - 48px);
+    padding: 10px 12px;
+    background: rgba(6, 10, 26, 0.85);
+    color: #8d98c0;
+    font-family: "Geist Mono", ui-monospace, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.6;
+
+    .row {
+      display: block;
+      // a wrapped value is indented under its own line
+      padding-left: 2ch;
+      text-indent: -2ch;
+    }
+
+    .label {
+      display: block;
+      margin-bottom: 6px;
+      color: #5d6890;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .k {
+      color: #9fb2e6;
+    }
+
+    .v {
+      color: #f2c879;
+    }
+  }
+
+  @media (max-width: 719px) {
+    .intro {
+      top: 12px;
+      left: 12px;
+      max-width: 280px;
+    }
+
+    .card {
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      max-width: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage :global(#g-div-ring-pulse) {
+      animation: none;
     }
   }
 </style>

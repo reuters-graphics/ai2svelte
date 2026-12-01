@@ -37,12 +37,12 @@
    xmpMM:OriginalDocumentID="xmp.did:b0be37af-0107-4866-bb5c-99b9d42b3dee"
    xmpMM:RenditionClass="default"
    yourplugin:msg="{&quot;image_format&quot;:&quot;png&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;multiple-files&quot;,&quot;html_output_path&quot;:&quot;../src/lib/ai2svelte/&quot;,&quot;html_output_extension&quot;:&quot;.svelte&quot;,&quot;image_output_path&quot;:&quot;../../statics/images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_transparent&quot;:&quot;yes&quot;,&quot;png_number_of_colors&quot;:&quot;24&quot;,&quot;jpg_quality&quot;:&quot;24&quot;,&quot;graphicskit&quot;:&quot;yes&quot;,&quot;inline_svg&quot;:&quot;true&quot;}"
-   ai2svelte-companion:msg="{&quot;image_format&quot;:&quot;jpg&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../src/lib/ai2svelte/&quot;,&quot;html_output_extension&quot;:&quot;.svelte&quot;,&quot;image_output_path&quot;:&quot;../../statics/images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_transparent&quot;:&quot;yes&quot;,&quot;png_number_of_colors&quot;:256,&quot;jpg_quality&quot;:90,&quot;inline_svg&quot;:&quot;true&quot;,&quot;max-width&quot;:&quot;999&quot;}"
-   ai2svelte-companion:ai-settings="{&quot;image_format&quot;:&quot;png24&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../../src/components/ai2svelte/&quot;,&quot;html_output_extension&quot;:&quot;.svelte&quot;,&quot;image_output_path&quot;:&quot;../images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_transparent&quot;:&quot;yes&quot;,&quot;png_number_of_colors&quot;:256,&quot;jpg_quality&quot;:90,&quot;inline_svg&quot;:&quot;true&quot;,&quot;max_width&quot;:null}"
+   ai2svelte-companion:msg="{&quot;image_format&quot;:&quot;jpg&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../src/lib/ai2svelte/&quot;,&quot;image_output_path&quot;:&quot;../../statics/images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_number_of_colors&quot;:256,&quot;inline_svg&quot;:&quot;true&quot;,&quot;image_quality&quot;:90,&quot;image_transparent&quot;:true,&quot;max_width&quot;:&quot;999&quot;}"
+   ai2svelte-companion:ai-settings="{&quot;image_format&quot;:&quot;webp&quot;, &quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../../src/components/ai2svelte/&quot;,&quot;image_output_path&quot;:&quot;../images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_number_of_colors&quot;:256,&quot;inline_svg&quot;:&quot;true&quot;,&quot;max_width&quot;:null,&quot;image_quality&quot;:90,&quot;image_transparent&quot;:true}"
    ai2svelte-companion:preview-timestamp="&quot;2025-07-15T12:27:09Z&quot;"
    ai2svelte-companion:css-settings="{&quot;styleText&quot;:&quot;.g-text {\n  @include shadow-havarti(#000000);\n}\n&quot;}"
-   ai2svelte-companion:version="{&quot;version&quot;:&quot;1.0.6&quot;}"
-   ai2svelte-companion:lastSaved="{&quot;time&quot;:1776767320134}">
+   ai2svelte-companion:version="{&quot;version&quot;:&quot;1.0.10&quot;}"
+   ai2svelte-companion:lastSaved="{&quot;time&quot;:1796028556033}">
    <xmp:Thumbnails>
     <rdf:Alt>
      <rdf:li
@@ -2640,7 +2640,8 @@
                                                                                                     
                                                                                                     
                                                                                                     
-
+                                                                                                    
+                    
 <?xpacket end="w"?>endstreamendobj3 0 obj<</Count 1/Kids[6 0 R]/Type/Pages>>endobj6 0 obj<</ArtBox[4.0 4.0 1204.0 2309.0]/BleedBox[0.0 0.0 1208.0 2313.0]/Contents 49 0 R/CropBox[0.0 0.0 1208.0 2313.0]/LastModified(D:20251113161054+05'30')/MediaBox[0.0 0.0 1208.0 2313.0]/Parent 3 0 R/Resources<</XObject<</Fm0 50 0 R>>>>/Thumb 51 0 R/TrimBox[4.0 4.0 1204.0 2309.0]/Type/Page/PieceInfo<</Illustrator 52 0 R>>>>endobj49 0 obj<</Filter/FlateDecode/Length 145>>stream
 HKŒÏ1Â@DÑÞ§ðb<k¯×éM$$€(
 ÷/ˆ¨¶!ZM3Í+þFÊÅ`Œ¢ÉÓï~žtçmÖ}5%¢Ô¹5†‡„»ºñcÝõízº¬Êç7-ÿˆ¡I"Þ†gÊœY3|ØD¨ 4K‹Cãq³:ÛpNOFsz3šÓ›Ãœ…¾   ÿÿ   ÿÿ ÑÒ[Sendstreamendobj51 0 obj<</BitsPerComponent 8/ColorSpace 53 0 R/Filter[/ASCII85Decode/FlateDecode]/Height 105/Length 54/Width 55>>stream

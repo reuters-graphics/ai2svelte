@@ -37,12 +37,12 @@
    xmpMM:OriginalDocumentID="xmp.did:b0be37af-0107-4866-bb5c-99b9d42b3dee"
    xmpMM:RenditionClass="default"
    yourplugin:msg="{&quot;image_format&quot;:&quot;png&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;multiple-files&quot;,&quot;html_output_path&quot;:&quot;../src/lib/ai2svelte/&quot;,&quot;html_output_extension&quot;:&quot;.svelte&quot;,&quot;image_output_path&quot;:&quot;../../statics/images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_transparent&quot;:&quot;yes&quot;,&quot;png_number_of_colors&quot;:&quot;24&quot;,&quot;jpg_quality&quot;:&quot;24&quot;,&quot;graphicskit&quot;:&quot;yes&quot;,&quot;inline_svg&quot;:&quot;true&quot;}"
-   ai2svelte-companion:msg="{&quot;image_format&quot;:&quot;jpg&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../src/lib/ai2svelte/&quot;,&quot;html_output_extension&quot;:&quot;.svelte&quot;,&quot;image_output_path&quot;:&quot;../../statics/images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_transparent&quot;:&quot;yes&quot;,&quot;png_number_of_colors&quot;:256,&quot;jpg_quality&quot;:90,&quot;inline_svg&quot;:&quot;true&quot;,&quot;max-width&quot;:&quot;999&quot;}"
-   ai2svelte-companion:ai-settings="{&quot;image_format&quot;:&quot;png24&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../../src/components/ai2svelte/&quot;,&quot;html_output_extension&quot;:&quot;.svelte&quot;,&quot;image_output_path&quot;:&quot;../images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_transparent&quot;:&quot;yes&quot;,&quot;png_number_of_colors&quot;:256,&quot;jpg_quality&quot;:90,&quot;inline_svg&quot;:&quot;true&quot;,&quot;max_width&quot;:null}"
+   ai2svelte-companion:msg="{&quot;image_format&quot;:&quot;jpg&quot;,&quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../src/lib/ai2svelte/&quot;,&quot;image_output_path&quot;:&quot;../../statics/images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_number_of_colors&quot;:256,&quot;inline_svg&quot;:&quot;true&quot;,&quot;image_quality&quot;:90,&quot;image_transparent&quot;:true,&quot;max_width&quot;:&quot;999&quot;}"
+   ai2svelte-companion:ai-settings="{&quot;image_format&quot;:&quot;webp&quot;, &quot;responsiveness&quot;:&quot;dynamic&quot;,&quot;output&quot;:&quot;one-file&quot;,&quot;html_output_path&quot;:&quot;../../src/components/ai2svelte/&quot;,&quot;image_output_path&quot;:&quot;../images/graphics/&quot;,&quot;image_source_path&quot;:&quot;images/graphics/&quot;,&quot;png_number_of_colors&quot;:256,&quot;inline_svg&quot;:&quot;true&quot;,&quot;max_width&quot;:null,&quot;image_quality&quot;:90,&quot;image_transparent&quot;:true}"
    ai2svelte-companion:preview-timestamp="&quot;2025-07-15T12:27:09Z&quot;"
    ai2svelte-companion:css-settings="{&quot;styleText&quot;:&quot;&quot;}"
-   ai2svelte-companion:version="{&quot;version&quot;:&quot;1.0.6&quot;}"
-   ai2svelte-companion:lastSaved="{&quot;time&quot;:1776767292090}">
+   ai2svelte-companion:version="{&quot;version&quot;:&quot;1.0.10&quot;}"
+   ai2svelte-companion:lastSaved="{&quot;time&quot;:1796028552111}">
    <xmp:Thumbnails>
     <rdf:Alt>
      <rdf:li
@@ -2805,7 +2805,9 @@
                                                                                                     
                                                                                                     
                                                                                                     
-                                                                                     
+                                                                                                    
+                                                                                                    
+    
 <?xpacket end="w"?>endstreamendobj3 0 obj<</Count 1/Kids[6 0 R]/Type/Pages>>endobj6 0 obj<</ArtBox[4.0 4.0 1204.0 615.0]/BleedBox[0.0 0.0 1208.0 619.0]/Contents 7 0 R/CropBox[0.0 0.0 1208.0 619.0]/Group 8 0 R/LastModified(D:20251103172555+05'30')/MediaBox[0.0 0.0 1208.0 619.0]/Parent 3 0 R/Resources<</XObject<</Fm0 9 0 R>>>>/Thumb 10 0 R/TrimBox[4.0 4.0 1204.0 615.0]/Type/Page/PieceInfo<</Illustrator 11 0 R>>>>endobj7 0 obj<</Filter/FlateDecode/Length 144>>stream
 HKŒÏ1Â@DÑÞ§ðbìØ;ëíM$$€(
 ÷/Ý6D«i¦yÅßHÖØfMž~ïó¤;¿h#cÝ7[IæÒje"4œëno×ÓeU>¿iùGÜª¤Á-ê°‰Li™%ÃP1hÎ‡&î¥ùpNOFsz3šÓ›Ãœ…¾   ÿÿ   ÿÿ C][endstreamendobj8 0 obj<</CS/DeviceRGB/I false/K false/S/Transparency>>endobj10 0 obj<</BitsPerComponent 8/ColorSpace 12 0 R/Filter[/ASCII85Decode/FlateDecode]/Height 54/Length 194/Width 105>>stream

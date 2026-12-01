@@ -3,7 +3,10 @@ title: Using ai2svelte with AI assistants
 description: Let an AI assistant such as Claude export your Illustrator document to Svelte through the ai2svelte MCP server.
 slug: users/ai-assistants
 sidebar:
-  order: 17
+  order: 910
+  badge:
+    text: Experimental
+    class: experimental-badge
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -57,16 +60,31 @@ Treat the token like a password: anyone with it can edit your open documents. Il
 
 ### Workflow: from a request to a Svelte component
 
-Ask for the graphic in plain language, and say where to save it and where the output should go. For example:
+Ask for the graphic in plain language, and say where to save it. For example:
 
-> Make a horizontal bar chart of electricity demand per person in 2024: Europe 6,194 kWh, the world 3,790 kWh, Asia 3,753 kWh. Use live text for the title and labels. Give it a 320px mobile artboard and a 640px desktop artboard. Save it as `~/graphics/power/power.ai` and export it with ai2svelte into `out/` next to the file.
+> Make a horizontal bar chart of electricity demand per person in 2024: Europe 6,194 kWh, the world 3,790 kWh, Asia 3,753 kWh. Use live text for the title and labels. Give it a 320px mobile artboard and a 640px desktop artboard. Save it as `project-files/power.ai` in this project directory, and ask me for the directory if you don't know it. Then export it with ai2svelte using the default settings.
+
+Save the `.ai` file in the project's `project-files` folder. The default output paths are relative to the `.ai` file, so from there they write straight into the project:
+
+```
+power/
+├── project-files/
+│   └── power.ai                  ← the Illustrator file
+└── src/
+    ├── lib/ai2svelte/
+    │   └── power.svelte          ← html_output_path: ../src/lib/ai2svelte/
+    └── statics/images/graphics/
+        └── power-*.webp          ← image_output_path: ../src/statics/images/graphics/
+```
+
+The component loads its images from `images/graphics/` (`image_source_path`), which is where the project serves `src/statics/images/graphics/`. These are the defaults for Reuters Graphics projects, so a new document needs no path settings.
 
 A typical run goes like this:
 
 1. **Check the setup.** The assistant calls `ai2svelte_status` to confirm Illustrator is running and the extension is installed.
 2. **Build the artwork.** Illustrator's MCP server edits and arranges existing objects, but it can't draw new shapes or text. Assistants usually write the graphic as an SVG file and open it in Illustrator; its text comes in as live text. If you've drawn the artwork yourself, skip this step.
-3. **Set up artboards and layers.** The assistant creates one artboard per breakpoint (each shows from its own width up) and names layers with [tags](../tagged-layers/) where they're needed, such as `logo:svg` to keep a logo as vector.
-4. **Save and export.** `ai2svelte_export` saves the document as `.ai` (with `saveAs` if it's new) and exports it. Settings the assistant passes, such as `html_output_path`, are saved into the document like a panel export.
+3. **Set up artboards and layers.** The assistant creates one artboard per breakpoint (each shows from its own width up) and sorts the artwork into layers by kind. Simple flat vector art such as bars, axes and icons goes in an `:svg` layer (`chart:svg`) so it stays sharp. Photos, effects and very detailed art stay in the artboard image, or go in a `:png24` layer when they need their own image. Text stays untagged, so it remains live HTML. The assistant tells you which [tags](../tagged-layers/) it used, and you can ask for different ones.
+4. **Save and export.** `ai2svelte_export` saves the document as `.ai` (with `saveAs` if it's new) and exports it with the document's settings: the defaults for a new document. Any setting the assistant changes is saved into the document like a panel export.
 5. **Review.** The assistant reports the files it wrote, plus any errors and warnings: unmapped fonts, missing styles, and files from earlier exports that the new output no longer uses.
 
 Then open the panel to review or adjust the settings, or ask the assistant for changes ("make the bars red and export again").
@@ -75,16 +93,40 @@ Then open the panel to review or adjust the settings, or ask the assistant for c
 
 Open the document in Illustrator and ask, for example, "export this with ai2svelte, using webp images". The assistant exports the active document with its saved settings and styles, so the result matches what **Run** in the panel would produce. It can also change settings for one export, or replace the custom styles (the Styles tab's SCSS).
 
+### Translating text
+
+The assistant can also add [manual text translations](../text-translations/), for example: "translate this graphic into French and Spanish and export it again". It reads the document's text, saves a translation for each piece of text, and exports. The translations are stored in the document the same way the **Text** tab saves them, so you can review and edit them there. Show a language with the component's `lang` prop, e.g. `<Graphic lang="fr" />`.
+
+- **Styled text keeps its style.** Runs in a different font, weight or colour are marked in the text the assistant sees, and it keeps those marks in place in the translation.
+- **Every text needs a translation.** In a configured language, text without a translation renders blank, so the assistant reports how much is still missing in each language.
+- **Have a fluent speaker review it.** Machine translations aren't ready to publish as they are. Check them in the **Text** tab before you do.
+
+### Styling elements
+
+The assistant can apply the shadow and animation presets from the **Styles** tab, for example: "give the headline a shadow and fade it in". It lists the presets, you or the assistant select the element in Illustrator, and the assistant reads that element's CSS selector and adds the styles to the document's custom SCSS. New styles are merged into the existing ones.
+
+- **Only elements with a selector.** Art inside untagged layers is part of the artboard image, so it has no selector and can't be styled. Select the element and the assistant gets its selector, or an error if there isn't one.
+- **Checked before export.** Preset names are case-sensitive and shadows need a hex colour. A style with a wrong name stops the export, and a selector that matches nothing in the output is reported as a warning.
+
+### Cleaning up old files
+
+An export lists images from earlier exports that the new output no longer uses, but never deletes them. The assistant can start the same review as the [cleanup dialog](../export-cleanup/). A dialog opens on your computer and lists the files. Nothing is deleted unless you select it, and the assistant can't choose for you. Closing the dialog deletes nothing.
+
 ### Tips
 
-- **Name the output folders.** `html_output_path` and `image_output_path` are relative to the `.ai` file. `image_source_path` is the URL your app loads images from (after the component's `assetsPath` prop), so set it to match where you'll serve them.
+- **Keep the default paths.** Save the `.ai` in `project-files` and leave `html_output_path`, `image_output_path` and `image_source_path` at their defaults. Only ask for different paths if your project isn't laid out like a Reuters Graphics project: output paths are relative to the `.ai` file, and `image_source_path` is the URL the component loads images from (after its `assetsPath` prop).
 - **Map your fonts.** Text in fonts without a rule in **Settings > Fonts** falls back to the page's default font. The export lists them, and you can add the rules in the panel.
-- **Name what matters.** Ask for specific artboard widths and layer tags, for example: "put the map in a `map:png` layer". The assistant can only follow the structure you describe or that's already in the document.
+- **Name what matters.** Ask for specific artboard widths and layer tags, for example: "put the map in a `map:png24` layer". The assistant can only follow the structure you describe or that's already in the document.
 
 ### What the assistant can do
 
 - **Check the setup** (`ai2svelte_status`): Illustrator is running, the extension version, and the open documents.
 - **Read the settings** (`ai2svelte_get_settings`): the settings and styles saved in the document, or your default profile.
+- **Read the styles** (`ai2svelte_get_styles`): the shadow and animation presets, and the document's current custom SCSS.
+- **Get a selector** (`ai2svelte_get_selector`): the CSS selector of the element selected in Illustrator.
+- **Clean up** (`ai2svelte_cleanup`): asks you in a dialog which unused files to delete. With `dryRun` it only lists them.
+- **Read the text** (`ai2svelte_get_text`): every piece of text in the document, with its translations and how many are missing in each language.
+- **Save translations** (`ai2svelte_set_translations`): add languages and save translations. If any entry is invalid, nothing is saved.
 - **Export** (`ai2svelte_export`): optionally change settings or the custom styles for this export, or save an unsaved document as `.ai` first. The result lists the files written, any errors and warnings, and files from earlier exports that the new output no longer uses (they're never deleted).
 
 Exports work like the panel's: they use the document's saved settings and styles, your font mappings and shadow/animation libraries, and they save the settings back into the document. Open the panel afterwards and you'll see them. Images are processed the same way too, including WebP encoding and [chunked images](../chunked-images/).

@@ -1,6 +1,6 @@
 ---
-import Component from '../components/component7.svelte'
-import ExampleFrame from '../components/ExampleFrame.astro'
+import Component from "../components/component7.svelte";
+import ExampleFrame from "../components/ExampleFrame.astro";
 ---
 
 <html lang="en">
@@ -9,11 +9,11 @@ import ExampleFrame from '../components/ExampleFrame.astro'
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="generator" content={Astro.generator} />
-    <title>ai2svelte Example 6</title>
+    <title>Himalayan peaks: ai2svelte Example 7</title>
   </head>
   <body>
-    <ExampleFrame file="dynamicText.ai" component="component7.svelte">
-        <Component client:load/>
+    <ExampleFrame file="chunkedPanorama.ai" component="component7.svelte" chunks>
+      <Component client:load />
     </ExampleFrame>
   </body>
   <style>

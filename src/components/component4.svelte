@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Block } from "@reuters-graphics/graphics-components";
   import BeforeAfter from "./ai2svelte/beforeAfter.svelte";
   import { onMount } from "svelte";
   import { Tween } from "svelte/motion";
@@ -32,8 +33,10 @@
   </div>
 {/snippet}
 
+<Block width="fluid">
 <BeforeAfter
   assetsPath="/ai2svelte/"
   slider={sliderSnippet}
   onArtboardChange={beforeAfterAttachment}
 />
+</Block>

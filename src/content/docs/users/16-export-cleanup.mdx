@@ -3,21 +3,40 @@ title: Cleaning up export files
 description: Review and remove files from earlier exports that the latest Svelte output no longer uses.
 slug: users/export-cleanup
 sidebar:
-  order: 16
+  order: 107.5
+  badge:
+    text: New
 ---
 
-After an export, ai2svelte checks files from earlier exports against the latest output. When files are no longer used, it automatically opens a cleanup dialog with those files selected by default.
+import Image_Unused_Files from "../../../../public/images/unused_files.gif";
+import Image_Cleanup from "../../../../public/images/cleanup.gif";
 
-Review the listed paths before deleting. Uncheck any files you want to keep, or cancel to leave everything in place. Files that no longer exist are skipped.
+Changing your artwork or export settings can leave old images and Svelte files behind in your project. ai2svelte remembers what each document has exported, so it can help you delete the files you no longer need.
 
-**Cleanup exported files** opens a separate list of every existing file in this document's export history. It works after reopening the panel or Illustrator, without exporting again, and includes files that may still be used by your exported graphic. Review your selection carefully.
+There are two ways to do it: automatically after an export, or whenever you choose.
 
-Files in this dialog are grouped by type in collapsed sections. Expand a section to review its files; use the checkbox at the right of a section to select or clear all files of that type. All files are selected for deletion by default.
+### Clean up unused files
 
-The export record is stored in the Illustrator document's hidden XMP metadata, using paths relative to the document's containing folder. This lets the record travel with the `.ai` file without storing machine-specific absolute paths. Keep the `.ai` file and its output folders in the same relative arrangement; moving the document separately from its outputs is not supported.
+Every time you export, ai2svelte compares the files it just made with the ones from your earlier exports. If you've changed something, say the image format from `png` to `jpg`, the old images are still sitting in your project. ai2svelte spots them and offers to delete them.
 
-The record contains a deduplicated history and a separate latest-run list. Repeating an export to the same paths does not grow the history. Cleanup uses the full history and removes deleted paths from both lists. Deleted PNG intermediates used for WebP conversion are not recorded; real PNG outputs and fallback PNGs remain eligible for cleanup.
+A dialog opens after the export with those files all ticked. Untick any you want to keep, or press **Cancel** to leave everything as it is. Files you've already deleted yourself are skipped.
 
-Documents with older cleanup metadata can still be checked for unused files on the next export. Any paths already present in their recorded history are available to **Cleanup exported files**.
+<img
+  class="plugin-image"
+  src={Image_Unused_Files.src}
+  alt="Animation: changing image_format from png to jpg and running ai2svelte opens the Clean up unused files dialog listing the earlier PNG exports"
+/>
 
-Cleanup is based on whether a file path is referenced by the latest Svelte output, not on the file's contents. Optimizing or otherwise changing an image does not make it ineligible for cleanup. If multiple people or branches share an output folder, inspect the list carefully: a file may still exist even if another version of the project no longer uses it.
+### Cleanup exported files
+
+Want to tidy up without exporting again? Press **Cleanup exported files** on the Home tab. It lists every file this document has exported that still exists, even after you close and reopen the panel or Illustrator.
+
+Unlike the unused files dialog, this list includes files your graphic may still be using, so check it before you delete anything. Deleting can't be undone.
+
+Files are grouped by type (JPG, PNG, SVELTE and so on). Open a group to see its files, or use the checkbox next to a group to tick or untick all of them at once. Everything starts ticked.
+
+<img
+  class="plugin-image"
+  src={Image_Cleanup.src}
+  alt="Animation: clicking Cleanup exported files on the Home tab opens a dialog with files grouped by type; the PNG and Svelte groups are expanded"
+/>

@@ -1,14 +1,18 @@
 ---
 interface Props {
-  /** Filename in public/examples/, e.g. "headline.ai" */
+  /** Filename in public/examples/, e.g. "headline.ai" or "cyclone.svg" */
   file: string;
   /** Filename in src/components/, e.g. "component1.svelte" */
   component: string;
   /** Adds a language control. Sends an "example:lang" event with the code. */
   languages?: { code: string; label: string; name: string }[];
+  /** Adds a control that outlines the snippet boxes. */
+  snippets?: boolean;
+  /** Adds a control that outlines the image chunks (tiles). */
+  chunks?: boolean;
 }
 
-const { file, component, languages } = Astro.props;
+const { file, component, languages, snippets, chunks } = Astro.props;
 import ExampleActions from "./ExampleActions.astro";
 ---
 
@@ -23,6 +27,32 @@ import ExampleActions from "./ExampleActions.astro";
 <div class="ex-chrome">
   <ExampleActions file={file} component={component} />
 
+  {file === "chunkedPanorama.ai" && (
+    <details class="attribution">
+      <summary>Photo attribution</summary>
+      <p>
+        Photo by{" "}
+        <a
+          href="https://commons.wikimedia.org/wiki/File:Panorama_of_Himalayas_from_Ranikhet.jpg"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Harshit SR
+        </a>
+        , licensed{" "}
+        <a
+          href="https://creativecommons.org/licenses/by-sa/4.0/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          CC BY-SA 4.0
+        </a>
+        . Cropped and annotated; this adaptation is shared under the same
+        license.
+      </p>
+    </details>
+  )}
+
   <!-- Revealed by the script once it finds more than one artboard, so the page
        still works untouched without JS. -->
   <div class="ab" hidden>
@@ -36,31 +66,45 @@ import ExampleActions from "./ExampleActions.astro";
       value="0"
       aria-label="Artboard"
     />
-    <span class="ab-readout"><b class="ab-name"></b> <span class="ab-size"></span></span>
+    <span class="ab-readout">
+      <b class="ab-name"></b> <span class="ab-size"></span>
+    </span>
   </div>
 
-  {
-    languages && (
-      <div class="lang" role="group" aria-label="Language">
-        <span class="lang-label">Language</span>
-        <div class="lang-opts">
-          {languages.map((l, i) => (
-            <button
-              type="button"
-              class="lang-btn"
-              data-lang-code={l.code}
-              lang={l.code}
-              title={l.name}
-              aria-label={l.name}
-              aria-pressed={i === 0}
-            >
-              {l.label}
-            </button>
-          ))}
-        </div>
+  {snippets && (
+    <label class="lang snip">
+      <span class="lang-label">Snippet borders</span>
+      <input type="checkbox" class="snip-toggle" />
+    </label>
+  )}
+
+  {chunks && (
+    <label class="lang snip">
+      <span class="lang-label">Chunk borders</span>
+      <input type="checkbox" class="chunk-toggle" />
+    </label>
+  )}
+
+  {languages && (
+    <div class="lang" role="group" aria-label="Language">
+      <span class="lang-label">Language</span>
+      <div class="lang-opts">
+        {languages.map((l, i) => (
+          <button
+            type="button"
+            class="lang-btn"
+            data-lang-code={l.code}
+            lang={l.code}
+            title={l.name}
+            aria-label={l.name}
+            aria-pressed={i === 0}
+          >
+            {l.label}
+          </button>
+        ))}
       </div>
-    )
-  }
+    </div>
+  )}
 </div>
 
 <style>
@@ -68,7 +112,7 @@ import ExampleActions from "./ExampleActions.astro";
     /* The frame is laid out at the artboard's real width and only scaled
        visually, so it can overhang this box. */
     /* clip, not hidden: hidden makes this a scroll container, which stops
-       position: sticky inside an example (example 8) from sticking. */
+       position: sticky inside an example (example 7) from sticking. */
     overflow: clip;
     display: flex;
     justify-content: center;
@@ -120,14 +164,71 @@ import ExampleActions from "./ExampleActions.astro";
     display: none;
   }
 
+  .attribution {
+    box-sizing: border-box;
+    /* Zero intrinsic width, stretched to the chrome: the text wraps within the
+       View + Download buttons' width instead of widening the column. */
+    width: 0;
+    min-width: 100%;
+    border: 1px solid #2b2b2b;
+    background: #050505;
+    color: #f3f3f3;
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
+  }
+
+  .attribution summary {
+    padding: 8px 12px;
+    color: #f3f3f3;
+    cursor: pointer;
+    text-transform: uppercase;
+  }
+
+  .attribution p {
+    margin: 0;
+    padding: 0 12px 10px;
+    white-space: normal;
+  }
+
+  .attribution a {
+    color: inherit;
+  }
+
   .ab-label,
   .lang-label {
     text-transform: uppercase;
-    color: #828282;
+    /* same ink as the View/Download buttons above: grey read as a thinner weight */
+    color: #f3f3f3;
   }
 
   .lang {
     justify-content: space-between;
+  }
+
+  .snip {
+    cursor: pointer;
+  }
+
+  .snip-toggle {
+    accent-color: #dc4300;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  :global(html.show-snippets .g-aiSnippet) {
+    outline: 2px dashed #dc4300;
+    outline-offset: -1px;
+  }
+
+  :global(html.show-chunks .g-aiTile) {
+    outline: 5px solid #b32d00;
+    outline-offset: -5px;
+  }
+
+  :global(html.show-chunks .g-aiTile:nth-child(even)) {
+    outline-color: #0a7a2f;
   }
 
   .lang-opts {
@@ -251,10 +352,30 @@ import ExampleActions from "./ExampleActions.astro";
       const code = button.dataset.langCode ?? "en";
       (window as Window & { __exampleLang?: string }).__exampleLang = code;
       document.documentElement.lang = code;
-      langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      langButtons.forEach((b) =>
+        b.setAttribute("aria-pressed", String(b === button)),
+      );
       window.dispatchEvent(new CustomEvent("example:lang", { detail: code }));
     }),
   );
+
+  document
+    .querySelector<HTMLInputElement>(".snip-toggle")
+    ?.addEventListener("change", (e) =>
+      document.documentElement.classList.toggle(
+        "show-snippets",
+        (e.target as HTMLInputElement).checked,
+      ),
+    );
+
+  document
+    .querySelector<HTMLInputElement>(".chunk-toggle")
+    ?.addEventListener("change", (e) =>
+      document.documentElement.classList.toggle(
+        "show-chunks",
+        (e.target as HTMLInputElement).checked,
+      ),
+    );
 
   const stage = document.querySelector<HTMLElement>(".ex-stage");
   const frame = document.querySelector<HTMLElement>(".ex-frame");
@@ -272,11 +393,14 @@ import ExampleActions from "./ExampleActions.astro";
       width: number | null;
     };
 
+    let allArtboards: Artboard[] = [];
+    // Artboards that start at or below the viewport width; the slider only
+    // offers these.
     let artboards: Artboard[] = [];
     let scale = 1;
     // Until the slider is touched the page stays fully responsive, exactly as
     // it behaved before the control existed.
-    let pinned = false;
+    let pinned: Artboard | null = null;
     // Matches the media query that hides the control.
     const phone = matchMedia("(max-width: 30rem)");
 
@@ -290,7 +414,9 @@ import ExampleActions from "./ExampleActions.astro";
     const authoredWidth = (el: HTMLElement, min: number): number | null => {
       if (min > 0) return min;
       for (const svg of Array.from(el.querySelectorAll<SVGSVGElement>("svg"))) {
-        const share = svg.style.width.endsWith("%") ? parseFloat(svg.style.width) / 100 : 0;
+        const share = svg.style.width.endsWith("%")
+          ? parseFloat(svg.style.width) / 100
+          : 0;
         const drawn = svg.viewBox.baseVal.width;
         if (share > 0 && drawn > 0) return Math.round(drawn / share);
       }
@@ -332,19 +458,30 @@ import ExampleActions from "./ExampleActions.astro";
     const syncHeight = () => {
       // Transforms don't affect layout, so the stage has to be told how tall
       // the scaled frame actually paints.
-      stage.style.height = scale < 1 ? `${Math.round(frame.offsetHeight * scale)}px` : "";
+      stage.style.height =
+        scale < 1 ? `${Math.round(frame.offsetHeight * scale)}px` : "";
     };
 
     const apply = () => {
-      if (!artboards.length) return;
+      if (!allArtboards.length) return;
       const available = stage.clientWidth;
       // Drop the pin outright rather than just ignoring it: apply() rewrites
       // range.value as it tracks the natural artboard, so a pin held through a
       // phone-width resize would come back pointing at the wrong artboard.
-      if (phone.matches) pinned = false;
-      const index = pinned ? Number(range.value) : indexFor(available);
+      if (phone.matches) pinned = null;
+      artboards = allArtboards.filter((a, i) => i === 0 || a.min <= available);
+      if (pinned && !artboards.includes(pinned)) pinned = null;
+      range.max = String(artboards.length - 1);
+      panel.hidden = artboards.length < 2;
+      const index = pinned ? artboards.indexOf(pinned) : indexFor(available);
       const artboard = artboards[index];
-      const width = pinned && artboard.width ? artboard.width : widthFor(artboard, available);
+      // The largest artboard that fits stretches to the viewport, which is
+      // the real width of an unpinned page; the rest keep their drawn width.
+      const stretches = index === artboards.length - 1;
+      const width =
+        pinned && !stretches
+          ? (artboard.width ?? widthFor(artboard, available))
+          : widthFor(artboard, available);
       scale = Math.min(1, available / width);
 
       range.value = String(index);
@@ -354,20 +491,21 @@ import ExampleActions from "./ExampleActions.astro";
 
       nameOut.textContent = artboard.label;
       // Name the artboard's own size, the one in Illustrator
-      const shown = artboard.width ?? width;
+      const shown =
+        pinned && stretches ? width : (artboard.width ?? width);
       sizeOut.textContent = `${shown}px`;
-      range.setAttribute("aria-valuetext", `${artboard.label}, ${shown} pixels wide`);
+      range.setAttribute(
+        "aria-valuetext",
+        `${artboard.label}, ${shown} pixels wide`,
+      );
     };
 
     const start = () => {
-      artboards = readArtboards();
-      if (artboards.length < 2) return false;
-
-      range.max = String(artboards.length - 1);
-      panel.hidden = false;
+      allArtboards = readArtboards();
+      if (allArtboards.length < 2) return false;
 
       range.addEventListener("input", () => {
-        pinned = true;
+        pinned = artboards[Number(range.value)] ?? null;
         apply();
       });
 

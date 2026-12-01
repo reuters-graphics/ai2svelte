@@ -22,14 +22,12 @@ const base = "/ai2svelte";
 const featuresLead = [
   {
     title: "SNIPPET LAYERS",
-    copy:
-      "Mark a region of your artwork as a placeholder and render any Svelte snippet inside it: charts, video, 3D, live widgets.",
+    copy: "Mark a region of your artwork as a placeholder and render any Svelte snippet inside it: charts, video, 3D, live widgets.",
     href: `${base}/users/snippets/`,
   },
   {
     title: "TAGGED LAYERS",
-    copy:
-      "Add a tag like :svg, :png or :div to a layer's name to change how it's exported, so one layer becomes vector, another raster, another a scaling HTML box.",
+    copy: "Add a tag like :svg, :png or :div to a layer's name to change how it's exported, so one layer becomes vector, another raster, another a scaling HTML box.",
     href: `${base}/users/tagged-layers/`,
   },
 ];
@@ -37,14 +35,12 @@ const featuresLead = [
 const featuresGrid = [
   {
     title: "SETTINGS PANEL",
-    copy:
-      "No more hand-editing settings text blocks. Every option ai2svelte supports is in the panel, with the valid values right there.",
+    copy: "No more hand-editing settings text blocks. Every option ai2svelte supports is in the panel, with the valid values right there.",
     href: `${base}/users/ai2svelte-settings/`,
   },
   {
     title: "CUSTOM FONT MAPPING",
-    copy:
-      "Map Illustrator fonts to your site's CSS font stacks once, and every export uses them. No more patching styles by hand in the generated component.",
+    copy: "Map Illustrator fonts to your site's CSS font stacks once, and every export uses them. No more patching styles by hand in the generated component.",
     href: `${base}/users/font-config/`,
   },
   {
@@ -60,9 +56,24 @@ const featuresGrid = [
   },
   {
     title: "EVENT LISTENERS",
-    copy:
-      "Use onAiMounted and onArtboardChange to run code when the graphic mounts or switches breakpoints.",
+    copy: "Use onAiMounted and onArtboardChange to run code when the graphic mounts or switches breakpoints.",
     href: `${base}/users/event-listeners/`,
+  },
+  {
+    title: "TEXT TRANSLATIONS",
+    copy: "Batch-edit repeated text across artboards, preserve inline styles, and switch between translated languages in your exported component.",
+    href: `${base}/users/text-translations/`,
+    rightBorder: true,
+  },
+  {
+    title: "CHUNKED IMAGES",
+    copy: "Split wide or tall raster exports into smaller tiles, preventing any one image from becoming enormous.",
+    href: `${base}/users/chunked-images/`,
+  },
+  {
+    title: "EXPORT CLEANUP",
+    copy: "Review and remove files from earlier exports that the latest graphic no longer uses, or tidy up a document's export history.",
+    href: `${base}/users/export-cleanup/`,
   },
 ];
 
@@ -92,40 +103,34 @@ const examples = [
     image: `${base}/images/examples/example4.webp`,
   },
   {
-    title: "Stock graphic",
-    copy: "A third-party widget inside a snippet",
+    title: "Fire annotations",
+    copy: "Interactive annotations on a PNG layer",
     href: `${base}/example5/`,
     image: `${base}/images/examples/example5.webp`,
   },
   {
-    title: "Fire annotations",
-    copy: "Interactive annotations on a PNG layer",
+    title: "Dynamic text",
+    copy: "Tagged text layers showing live values",
     href: `${base}/example6/`,
     image: `${base}/images/examples/example6.webp`,
   },
   {
-    title: "Dynamic text",
-    copy: "Tagged text layers showing live values",
+    title: "Himalayan peaks",
+    copy: "A wide Ranikhet panorama with peak names, exported as image tiles",
     href: `${base}/example7/`,
     image: `${base}/images/examples/example7.webp`,
   },
   {
-    title: "Chunked panorama",
-    copy: "A wide scrolling panorama exported as image tiles",
+    title: "Winter sky",
+    copy: "A full-screen star chart driven by data attributes",
     href: `${base}/example8/`,
     image: `${base}/images/examples/example8.webp`,
   },
   {
-    title: "Winter sky",
-    copy: "A full-screen star chart driven by data attributes",
+    title: "How a heat dome traps a city",
+    copy: "An illustrated explainer translated into Japanese, Hindi, French and Greek",
     href: `${base}/example9/`,
     image: `${base}/images/examples/example9.webp`,
-  },
-  {
-    title: "Ever Given in the Suez Canal",
-    copy: "An isometric explainer in four languages, translated with data attributes",
-    href: `${base}/example10/`,
-    image: `${base}/images/examples/example10.webp`,
   },
 ];
 
@@ -149,7 +154,9 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
       // Starlight's key, so the homepage and docs stay on the same theme.
       try {
         const saved = localStorage.getItem("starlight-theme");
-        const light = saved ? saved === "light" : matchMedia("(prefers-color-scheme: light)").matches;
+        const light = saved
+          ? saved === "light"
+          : matchMedia("(prefers-color-scheme: light)").matches;
         if (light) document.documentElement.dataset.theme = "light";
       } catch {}
     </script>
@@ -161,36 +168,67 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
       content="An Illustrator extension from Reuters Graphics that turns artwork into responsive, text-selectable, interactive Svelte components. Built on ai2html."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://reuters-graphics.github.io/ai2svelte/" />
-    <meta property="og:title" content="ai2svelte: Illustrator graphics to responsive Svelte" />
+    <meta
+      property="og:url"
+      content="https://reuters-graphics.github.io/ai2svelte/"
+    />
+    <meta
+      property="og:title"
+      content="ai2svelte: Illustrator graphics to responsive Svelte"
+    />
     <meta
       property="og:description"
       content="An Illustrator extension from Reuters Graphics that turns artwork into responsive, text-selectable, interactive Svelte components."
     />
-    <meta property="og:image" content="https://reuters-graphics.github.io/ai2svelte/images/og.png" />
+    <meta
+      property="og:image"
+      content="https://reuters-graphics.github.io/ai2svelte/images/og.png"
+    />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://reuters-graphics.github.io/ai2svelte/images/og.png" />
+    <meta
+      name="twitter:image"
+      content="https://reuters-graphics.github.io/ai2svelte/images/og.png"
+    />
   </head>
 
   <body>
     <div class="shell">
       <header class="topbar">
         <a class="brand" href={`${base}/`} aria-label="ai2svelte home">
-          <img src={`${base}/images/home/wordmark.svg`} alt="ai2svelte" width="120" height="20" />
+          <img
+            src={`${base}/images/home/wordmark.svg`}
+            alt="ai2svelte"
+            width="120"
+            height="20"
+          />
         </a>
         <nav class="topnav" aria-label="Primary">
-          <a class="btn" href={`${base}/users/intro/`}>READ DOCS</a>
-          <a class="btn" href={repo}>GITHUB</a>
-          <button class="btn theme-toggle" type="button" aria-label="Toggle light mode">
-            <span class="to-light">LIGHT</span><span class="to-dark">DARK</span>
+          <a class="btn" href={`${base}/users/intro/`}>
+            READ DOCS
+          </a>
+          <a class="btn" href={repo}>
+            GITHUB
+          </a>
+          <button
+            class="btn theme-toggle"
+            type="button"
+            aria-label="Toggle light mode"
+          >
+            <span class="to-light">LIGHT</span>
+            <span class="to-dark">DARK</span>
           </button>
         </nav>
       </header>
 
       <section class="hero">
-        <img class="hero-orb" src={`${base}/images/home/hero-orb.png`} alt="" aria-hidden="true" />
+        <img
+          class="hero-orb"
+          src={`${base}/images/home/hero-orb.png`}
+          alt=""
+          aria-hidden="true"
+        />
 
         <div class="hero-card">
           <p class="hero-eyebrow">FROM ILLUSTRATOR TO SVELTE</p>
@@ -202,12 +240,17 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
             interactive components straight into the artwork.
           </p>
           <p class="hero-credit">
-            Built by Reuters Graphics on <a href="http://ai2html.org/">ai2html</a>,
-            originally created at The New York Times.
+            Built by Reuters Graphics on{" "}
+            <a href="http://ai2html.org/">ai2html</a>, originally created at The
+            New York Times.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href={releases}>DOWNLOAD EXTENSION</a>
-            <a class="btn" href={`${base}/users/intro/`}>READ DOCS</a>
+            <a class="btn btn-primary" href={releases}>
+              DOWNLOAD EXTENSION
+            </a>
+            <a class="btn" href={`${base}/users/intro/`}>
+              READ DOCS
+            </a>
           </div>
         </div>
 
@@ -219,40 +262,58 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
       </section>
 
       <section class="features features-lead">
-        {
-          featuresLead.map((item) => (
-            <article class="card">
-              <h2><span class="dot" aria-hidden="true" /><span class="t">{item.title}</span></h2>
-              <div class="card-body">
-                <p>{item.copy}</p>
-                <div class="card-more">
-                  <div><a class="btn" href={item.href}>READ MORE</a></div>
+        {featuresLead.map((item) => (
+          <article class="card">
+            <h2>
+              <span class="dot" aria-hidden="true" />
+              <span class="t">{item.title}</span>
+            </h2>
+            <div class="card-body">
+              <p>{item.copy}</p>
+              <div class="card-more">
+                <div>
+                  <a class="btn" href={item.href}>
+                    READ MORE
+                  </a>
                 </div>
               </div>
-            </article>
-          ))
-        }
+            </div>
+          </article>
+        ))}
       </section>
 
       <section class="features features-grid">
-        {
-          featuresGrid.map((item) => (
-            <article class:list={["card", { wide: item.wide }]}>
-              <h2><span class="dot" aria-hidden="true" /><span class="t">{item.title}</span></h2>
-              <div class="card-body">
-                <p>{item.copy}</p>
-                <div class="card-more">
-                  <div><a class="btn" href={item.href}>READ MORE</a></div>
+        {featuresGrid.map((item) => (
+          <article
+            class:list={[
+              "card",
+              { wide: item.wide, "has-right-border": item.rightBorder },
+            ]}
+          >
+            <h2>
+              <span class="dot" aria-hidden="true" />
+              <span class="t">{item.title}</span>
+            </h2>
+            <div class="card-body">
+              <p>{item.copy}</p>
+              <div class="card-more">
+                <div>
+                  <a class="btn" href={item.href}>
+                    READ MORE
+                  </a>
                 </div>
               </div>
-            </article>
-          ))
-        }
+            </div>
+          </article>
+        ))}
       </section>
 
       <section class="examples">
         <div class="section-head">
-          <h2><span class="dot" aria-hidden="true" /><span class="t">EXAMPLES</span></h2>
+          <h2>
+            <span class="dot" aria-hidden="true" />
+            <span class="t">EXAMPLES</span>
+          </h2>
           <div
             class="rule"
             role="scrollbar"
@@ -275,32 +336,32 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
           aria-label="Examples"
           tabindex="0"
         >
-          {
-            examples.map((item) => (
-              <a class="example" href={item.href}>
-                <img src={item.image} alt="" />
-                <div class="example-meta">
-                  <p class="example-title">{item.title}</p>
-                  <p class="example-copy">{item.copy}</p>
-                </div>
-              </a>
-            ))
-          }
+          {examples.map((item) => (
+            <a class="example" href={item.href}>
+              <img src={item.image} alt="" />
+              <div class="example-meta">
+                <p class="example-title">{item.title}</p>
+                <p class="example-copy">{item.copy}</p>
+              </div>
+            </a>
+          ))}
         </div>
       </section>
 
       <section class="outro">
         <FluidBackdrop client:visible startColor="#dc4300" />
         <div class="wordmark" aria-hidden="true">
-          {
-            logotype.map(([char, kern]) => (
-              <span style={`margin-left:${kern}em`}>{char}</span>
-            ))
-          }
+          {logotype.map(([char, kern]) => (
+            <span style={`margin-left:${kern}em`}>{char}</span>
+          ))}
         </div>
         <div class="outro-actions">
-          <a class="btn btn-primary" href={releases}>DOWNLOAD EXTENSION</a>
-          <a class="btn" href={`${base}/docs/`}>READ DOCS</a>
+          <a class="btn btn-primary" href={releases}>
+            DOWNLOAD EXTENSION
+          </a>
+          <a class="btn" href={`${base}/docs/`}>
+            READ DOCS
+          </a>
         </div>
       </section>
 
@@ -591,15 +652,21 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
     min-height: 315px;
   }
 
-  .features-grid .card:nth-child(4) {
+  .features-grid .card:nth-child(n + 4) {
     border-top: 1px solid var(--line);
-    border-left: 0;
     min-height: 295px;
   }
 
-  .features-grid .card:nth-child(5) {
-    border-top: 1px solid var(--line);
-    min-height: 295px;
+  .features-grid .card:nth-child(3n + 1) {
+    border-left: 0;
+  }
+
+  .features-grid .card.has-right-border {
+    border-right: 1px solid var(--line);
+  }
+
+  .features-grid .card.has-right-border + .card {
+    border-left: 0;
   }
 
   .card.wide {
@@ -968,13 +1035,11 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
       grid-template-columns: repeat(2, 1fr);
     }
 
-    .features-grid .card:nth-child(3),
-    .features-grid .card:nth-child(5) {
+    .features-grid .card:nth-child(n + 3) {
       border-top: 1px solid var(--line);
     }
 
-    .features-grid .card:nth-child(3),
-    .features-grid .card:nth-child(4) {
+    .features-grid .card:nth-child(2n + 1) {
       border-left: 0;
     }
 
@@ -1324,7 +1389,7 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
             if (elapsed >= item.nextRoll) {
               const span = ditherRamp.length - 1;
               const level = Math.round(
-                (elapsed / item.end) * span + (Math.random() * 3 - 1.5)
+                (elapsed / item.end) * span + (Math.random() * 3 - 1.5),
               );
 
               item.glyph = ditherRamp[Math.max(0, Math.min(span, level))];
@@ -1365,7 +1430,7 @@ const repo = "https://github.com/reuters-graphics/ai2svelte/";
           if (entry.isIntersecting && title && !motion.matches) dither(title);
         }
       },
-      { rootMargin: "100000px 0px -75% 0px" }
+      { rootMargin: "100000px 0px -75% 0px" },
     );
 
     // ponytail: hover capability is read once; a device that switches input

@@ -18,15 +18,15 @@ import { chromium } from "playwright";
 
 const ASPECT = 3 / 2;
 const OUT_DIR = new URL("../public/images/examples/", import.meta.url);
-const EXAMPLES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const EXAMPLES = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /**
  * Capture width per example, for the ones the default width frames badly. The
  * width decides which artboard the component renders, so it controls how large
- * the graphic is drawn. Example 7 is mostly type, which is unreadable at
+ * the graphic is drawn. Example 6 is mostly type, which is unreadable at
  * thumbnail size unless captured narrow.
  */
-const WIDTH_OVERRIDES = { 7: 560, 10: 1250 };
+const WIDTH_OVERRIDES = { 6: 560, 9: 1250 };
 
 const args = new Map(
   process.argv
