@@ -28,7 +28,7 @@ import {
 } from "../ai2svelte";
 import { decodePng } from "../png";
 import { processRasterJobs } from "../../js/main/utils/rasterJobs";
-import { createHandler, serve } from "../server";
+import { createHandler, INSTRUCTIONS, serve } from "../server";
 import { toCamelCase } from "../../js/main/utils/cssUtils";
 
 // as the Shadows tab writes it (x.dataName)
@@ -370,6 +370,7 @@ describe("exportDocument", () => {
           outputFiles: [svelte],
           errors: [],
           warnings: ["w1"],
+          feedback: ["Skipped the empty base image."],
           missingFontFamilies: ["Playfair"],
           rasterJobs: [],
         };
@@ -396,6 +397,7 @@ describe("exportDocument", () => {
       ok: true,
       outputFiles: [svelte],
       warnings: ["w1"],
+      information: ["Skipped the empty base image."],
       unusedFiles: [oldPng],
       missingFontFamilies: ["Playfair"],
     });
@@ -429,6 +431,15 @@ describe("exportDocument", () => {
     expect(result.errors).toEqual(["boom"]);
     expect(result.warnings[0]).toMatch(/shadow-nosuchshadow/);
     expect(calls.some((c) => c.includes("setVariable"))).toBe(false);
+  });
+});
+
+describe("MCP instructions", () => {
+  it("explains transparent empty-base exports and background-color handling", () => {
+    expect(INSTRUCTIONS).toContain("image_transparent to true");
+    expect(INSTRUCTIONS).toContain("artboard_background");
+    expect(INSTRUCTIONS).toContain("ask the user before exporting");
+    expect(INSTRUCTIONS).toContain("settings are persisted by default");
   });
 });
 

@@ -45,6 +45,12 @@ Organising layers when you build or rearrange artwork (unless the user says othe
 
 Output paths are relative to the .ai file. The defaults fit a Reuters Graphics project with the .ai in project-files/: html_output_path "../src/lib/ai2svelte/", image_output_path "../src/statics/images/graphics/", and image_source_path "images/graphics/" (the URL the component loads images from, after its assetsPath prop). Keep them unless the user asks for other paths: a new document gets the user's default profile, which has these paths unless they changed it, so there's no need to pass them. Text in fonts the user hasn't mapped (Settings > Fonts in the panel) falls back to the page's default font. Settings and styles used for an export are saved into the document, so later exports and the panel reuse them.
 
+Empty base images:
+- For an artboard with no untagged artwork to rasterize into its base image (text and tagged layers are exported separately), set image_transparent to true so ai2svelte can skip the empty base image when all effective formats are PNG, PNG24 or WebP. This also avoids the browser decoding an unnecessary image.
+- Set artboard_background to the document's background color when it is clear from the document. Use ai2svelte_export's settings override; settings are persisted by default. Don't pass persist: false unless the user asks not to save the settings.
+- Do not guess the color. If it is unclear, ask the user before exporting. artboard_background applies to every artboard, so ask for one color when artboards have different backgrounds.
+- Do not change image_format just to enable this optimization. JPG and SVG base exports are not skipped.
+
 Styling (custom SCSS, the panel's Styles tab):
 - ai2svelte_get_styles lists the shadow and animation presets (exact, case-sensitive names) and the document's current styles.
 - To style an element, select it in Illustrator (the Illustrator MCP's SelectObjects), then call ai2svelte_get_selector for its CSS selector. Select one object at a time. Don't guess selectors: art inside untagged layers is part of the artboard image and has none.

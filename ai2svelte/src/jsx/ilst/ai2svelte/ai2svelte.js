@@ -410,6 +410,7 @@ export function main(settingsArg) {
     outputFiles: outputFiles,
     errors: errors,
     warnings: warnings,
+    feedback: feedback,
   };
 
   function defaultTextTranslationStore() {
@@ -4790,6 +4791,20 @@ export function main(settingsArg) {
       return "";
     }
 
+    if (baseFormatsSupportTransparency(formats, ab)) {
+      if (!testLayerArtboardIntersection(null, ab)) {
+        if (isTrue(settings.image_transparent)) {
+          message(
+            "Skipped the empty base image because image_transparent is enabled. Set artboard_background to add a background color.",
+          );
+          return "";
+        }
+        message(
+          "This artboard has no artwork in its base image. Set image_transparent to true in this file to skip exporting and decoding that empty image; set artboard_background to add a background color.",
+        );
+      }
+    }
+
     if (
       formats[0] != "auto" &&
       formats[0] != "jpg" &&
@@ -4813,6 +4828,16 @@ export function main(settingsArg) {
       }
     });
     return imgHtml;
+  }
+
+  function baseFormatsSupportTransparency(formats, ab) {
+    for (var i = 0; i < formats.length; i++) {
+      var format = resolveArtboardImageFormat(formats[i], ab);
+      if (format != "png" && format != "png24" && format != "webp") {
+        return false;
+      }
+    }
+    return formats.length > 0;
   }
 
   // Create the image div for the artboard image.

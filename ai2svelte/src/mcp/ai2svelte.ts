@@ -373,6 +373,7 @@ export async function exportDocument(
     outputFiles?: string[];
     errors?: string[];
     warnings?: string[];
+    feedback?: string[];
     missingFontFamilies?: string[];
     rasterJobs?: RasterJob[];
   };
@@ -476,6 +477,7 @@ return ok;`);
     outputFiles,
     errors: result?.errors ?? [],
     warnings,
+    information: result?.feedback ?? [],
     missingFontFamilies,
     unusedFiles,
     settings,
