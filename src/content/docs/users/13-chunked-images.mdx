@@ -195,6 +195,32 @@ ai2svelte handles this in a few ways:
   Chrome, adding `will-change: transform` to the element you move removes it.
 </Aside>
 
+#### Thin lines between tiles
+
+With `image_transparent: true` and `use_2x_images_if_possible` set to `true` or `both`, you may sometimes notice a thin line between tiles on a standard (1x) screen, at some window widths.
+
+Tile edges rarely land on a whole screen pixel, so the browser rounds neighbouring tiles separately and can leave a one-pixel gap. Transparent tiles can't overlap to cover it, so the page background shows through.
+
+To hide it, overlap each tile with the next by a pixel. Add this in the Styles tab:
+
+```css
+.g-aiTile {
+  margin-right: -1px;
+  padding-right: 1px;
+}
+```
+
+If you also see horizontal lines between rows of tiles, add the bottom margin and padding to the same rule:
+
+```css
+.g-aiTile {
+  margin-right: -1px;
+  padding-right: 1px;
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+}
+```
+
 ---
 
 ### When to use it
