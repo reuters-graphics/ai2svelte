@@ -1,8 +1,35 @@
+<script module lang="ts">
+  import { get } from "svelte/store";
+  import {
+    AIEvent,
+    AIEventAdapter,
+    // @ts-expect-error: BoltHostAdapter.js is a plain JS Adobe SDK file with no TypeScript declarations
+  } from "../../../public/BoltHostAdapter.js";
+  import { ai2svelteInProgress as inProgressStore } from "../stores";
+
+  // One panel-lifetime listener, routed to the mounted Text tab (see Styles).
+  let selectionRegistered = false;
+  let selectionHandler: (() => Promise<void>) | null = null;
+
+  function ensureSelectionListener(): void {
+    if (selectionRegistered) return;
+    selectionRegistered = true;
+    AIEventAdapter.getInstance().addEventListener(
+      AIEvent.ART_SELECTION_CHANGED,
+      async () => {
+        if (get(inProgressStore)) return;
+        await selectionHandler?.();
+      },
+    );
+  }
+</script>
+
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { tooltip } from "svooltip";
   import Dialog from "../Components/Dialog.svelte";
   import Dropdown from "../Components/Dropdown.svelte";
+  import SectionTitle from "../Components/SectionTitle.svelte";
   import { tooltipSettings } from "../utils/utils";
   import {
     TextHistory,
@@ -170,10 +197,10 @@
   let newLanguageTag = $state("");
   let customLanguageTag = $state("");
   let languageError = $state("");
-  let pendingRemoval = $state("");
-  let promptedSourceLanguage = $state("");
-  let promptedNewSource = $state("");
-  let promptedNewSourceError = $state("");
+  let changingSource = $state(false);
+  let newSourceTag = $state("");
+  let newSourceCustom = $state("");
+  let newSourceError = $state("");
   let selectedOrphanId = $state("");
   let saveQueue: Promise<unknown> = Promise.resolve();
   let pendingSaves = $state(0);
@@ -187,6 +214,91 @@
     }
     return labels;
   });
+  // Completion per language, measured over repeated text (2+ copies) only.
+  const languageProgress = $derived.by(() => {
+    const repeated = rows.filter((row) => row.count > 1);
+    return translationStore.languages.map((language) => {
+      const isSource = language === translationStore.sourceLanguage;
+      const done = isSource
+        ? repeated.length
+        : repeated.filter(
+            (row) =>
+              (messageForRow(row)?.translations[language]?.length || 0) > 0,
+          ).length;
+      return {
+        language,
+        isSource,
+        percent: repeated.length
+          ? Math.floor((done / repeated.length) * 100)
+          : 0,
+      };
+    });
+  });
+  const languageStatusTooltip = $derived.by(() => {
+    const rows = languageProgress
+      .map((entry) => {
+        const name = escapeHtml(
+          `${languageDisplayName(entry.language)} (${entry.language})`,
+        );
+        const ring = entry.isSource
+          ? `<span class="language-status-ring"></span>`
+          : `<svg class="language-status-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="8"/><circle class="fill${entry.percent === 100 ? " complete" : ""}" cx="10" cy="10" r="8" pathLength="100" transform="rotate(-90 10 10)" stroke-dasharray="${entry.percent} 100"/></svg>`;
+        const value = entry.isSource ? "Source" : `${entry.percent}%`;
+        return `<div class="language-status-row">${ring}<span class="language-status-name">${name}</span><span class="language-status-value">${value}</span></div>`;
+      })
+      .join("");
+    return `<div class="language-status-tooltip">${rows}<p class="language-status-note">Only counts text that appears more than once.</p></div>`;
+  });
+
+  function escapeHtml(text: string) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // Languages not yet in the document; the source can only be relabelled to one.
+  const unaddedLanguages = $derived(
+    commonLanguages.filter(
+      ({ tag }) =>
+        !translationStore.languages.some(
+          (language) => language.toLowerCase() === tag.toLowerCase(),
+        ),
+    ),
+  );
+  const newSourceOptions = $derived([
+    ...unaddedLanguages.map(({ tag }) => tag),
+    CUSTOM_LANGUAGE_TAG,
+  ]);
+  const newSourceLabels = $derived.by(() => {
+    const labels: Record<string, string> = {
+      [CUSTOM_LANGUAGE_TAG]: "Other / regional language…",
+    };
+    for (const { tag, name } of unaddedLanguages)
+      labels[tag] = `${name} (${tag})`;
+    labels[""] = "Select a language";
+    return labels;
+  });
+  const editingLanguageLabels = $derived.by(() => {
+    const labels: Record<string, string> = {};
+    for (const language of translationStore.languages) {
+      labels[language] =
+        `${languageDisplayName(language)} (${language})` +
+        (language === translationStore.sourceLanguage
+          ? " — Source"
+          : " — Translation");
+    }
+    return labels;
+  });
+  const disabledEditingLanguages = $derived(
+    translationStore.languages.filter(
+      (language) =>
+        (textPreview.active && language === translationStore.sourceLanguage) ||
+        (!stableIdentityAvailable &&
+          language !== translationStore.sourceLanguage),
+    ),
+  );
 
   export function confirmLeave() {
     const dirty = Object.keys(dirtyLanguages).some(
@@ -248,6 +360,47 @@
     }
     return entries.map((entry) => entry.row);
   });
+
+  // Cards whose text is selected in Illustrator; only visible (filtered)
+  // cards can be highlighted.
+  let selectedTexts = $state<string[]>([]);
+  const highlightedSignatures = $derived.by(() => {
+    const keys = new Set(selectedTexts.map(normalizeSelectedText));
+    return new Set(
+      filteredRows
+        .filter((row) => {
+          const entry = searchableRows.find((e) => e.row === row);
+          return !!entry && keys.has(entry.text);
+        })
+        .map((row) => row.signature),
+    );
+  });
+
+  function normalizeSelectedText(text: string) {
+    // eslint-disable-next-line no-control-regex
+    return normalizeSearchText(text.replace(/[\r\n\u0003]+/g, " "));
+  }
+
+  async function syncSelection() {
+    if (unmounted || loading) return;
+    try {
+      const texts = (await evalTS("fetchSelectedText")) as string[] | undefined;
+      if (unmounted) return;
+      selectedTexts = Array.isArray(texts) ? texts : [];
+      await tick();
+      const card = document.querySelector<HTMLElement>(
+        ".text-card.highlighted",
+      );
+      if (card) {
+        // Keep the card clear of the sticky tab bar.
+        const tabBar = document.querySelector<HTMLElement>(".tabs");
+        card.style.scrollMarginTop = `${(tabBar?.offsetHeight ?? 0) + 8}px`;
+        card.scrollIntoView({ block: "nearest" });
+      }
+    } catch (error) {
+      console.error("[ai2svelte] fetchSelectedText failed:", error);
+    }
+  }
 
   const parsedReplacement = $derived(parseStyledText(replacementText));
   // Every style found in the document can be applied to any text.
@@ -661,7 +814,7 @@
     editingLanguage = textPreview.active
       ? textPreview.language
       : translationStore.sourceLanguage;
-    revealCount = 0;
+    revealedInstance = -1;
     replacementText = row.text;
     historyGroup = createHistoryGrouper();
     replacementHistory.reset({
@@ -726,42 +879,26 @@
     }
   }
 
-  async function changeSourceLanguage(tag: string) {
-    if (textPreview.active || textPreview.busy) return;
+  function beginRemoveLanguage(tag: string) {
     if (translationDataInvalid || saving) return;
     if (tag === translationStore.sourceLanguage) return;
     if (
       !window.confirm(
-        `Declare ${tag} as the language the document is written in? Illustrator text will not be changed.`,
+        `Remove ${tag}? All saved ${tag} translations will be permanently deleted from this document. Illustrator text will not be changed.`,
       )
     ) {
       return;
     }
-    const next = cloneTextTranslationStore(translationStore);
-    next.sourceLanguage = tag;
-    if (!(await saveTranslationStore(next))) languageError = translationError;
+    void removeLanguage(tag);
   }
 
-  function beginRemoveLanguage(tag: string) {
+  function beginChangeSource() {
     if (translationDataInvalid || saving) return;
-    if (tag !== translationStore.sourceLanguage) {
-      if (
-        !window.confirm(
-          `Remove ${tag}? All saved ${tag} translations will be permanently deleted from this document. Illustrator text will not be changed.`,
-        )
-      ) {
-        return;
-      }
-      void removeLanguage(tag);
-      return;
-    }
     languageError = "";
-    pendingRemoval = tag;
-    promptedSourceLanguage =
-      translationStore.languages.find((language) => language !== tag) || "";
-    promptedNewSource = "";
-    promptedNewSourceError = "";
-    if (!languageDialog?.open) languageDialog?.showModal();
+    newSourceTag = "";
+    newSourceCustom = "";
+    newSourceError = "";
+    changingSource = true;
   }
 
   function deleteLanguageData(store: TextTranslationStore, tag: string) {
@@ -785,12 +922,11 @@
     }
   }
 
-  async function removeLanguage(tag: string, nextSource?: string) {
+  async function removeLanguage(tag: string) {
     if (textPreview.active || textPreview.busy) return;
     if (saving || translationDataInvalid) return;
     const next = cloneTextTranslationStore(translationStore);
     deleteLanguageData(next, tag);
-    if (nextSource) next.sourceLanguage = nextSource;
     if (next.languages.length === 0) return;
     if (!(await saveTranslationStore(next))) {
       languageError = translationError;
@@ -800,44 +936,45 @@
     translationStatus = "";
   }
 
-  async function useNewSourceLanguage() {
-    if (saving) return;
+  // Relabels the source only: Illustrator text and target translations stay.
+  async function confirmSourceChange() {
+    if (textPreview.active || textPreview.busy) return;
+    if (saving || translationDataInvalid || !newSourceTag) return;
+    newSourceError = "";
+    let tag: string;
     try {
-      const tag = canonicalizeLanguageTag(promptedNewSource);
-      if (
-        translationStore.languages.some(
-          (language) => language.toLowerCase() === tag.toLowerCase(),
-        )
-      ) {
-        throw new Error(`${tag} is already in this document.`);
-      }
-      const next = cloneTextTranslationStore(translationStore);
-      next.languages.push(tag);
-      promptedSourceLanguage = tag;
-      promptedNewSource = "";
-      promptedNewSourceError = "";
+      tag = canonicalizeLanguageTag(
+        newSourceTag === CUSTOM_LANGUAGE_TAG ? newSourceCustom : newSourceTag,
+      );
     } catch (error) {
-      promptedNewSourceError = getErrorMessage(error);
-    }
-  }
-
-  async function confirmSourceRemoval() {
-    if (saving || !pendingRemoval || !promptedSourceLanguage) return;
-    const nextSource = promptedSourceLanguage;
-    const next = cloneTextTranslationStore(translationStore);
-    if (next.languages.indexOf(nextSource) < 0) next.languages.push(nextSource);
-    deleteLanguageData(next, pendingRemoval);
-    next.sourceLanguage = nextSource;
-    if (!(await saveTranslationStore(next))) {
-      languageError = translationError;
+      newSourceError = getErrorMessage(error);
       return;
     }
-    const removed = pendingRemoval;
-    languageDialog?.close();
-    pendingRemoval = "";
-    clearLanguageEditorState(removed);
-    clearLanguageEditorState(nextSource);
-    translationStatus = "";
+    if (
+      translationStore.languages.some(
+        (language) => language.toLowerCase() === tag.toLowerCase(),
+      )
+    ) {
+      newSourceError = `${tag} is already in this document.`;
+      return;
+    }
+    const previous = translationStore.sourceLanguage;
+    const next = cloneTextTranslationStore(translationStore);
+    next.languages = next.languages.map((language) =>
+      language === previous ? tag : language,
+    );
+    for (let i = 0; i < next.messages.length; i++) {
+      delete next.messages[i].translations[previous];
+      delete next.messages[i].translations[tag];
+    }
+    next.sourceLanguage = tag;
+    if (!(await saveTranslationStore(next))) {
+      newSourceError = translationError;
+      return;
+    }
+    changingSource = false;
+    clearLanguageEditorState(previous);
+    translationStatus = `Source changed to ${languageDisplayName(tag)}.`;
   }
 
   function loadTranslationDraft(language: string) {
@@ -856,14 +993,12 @@
     }
   }
 
-  function switchEditingLanguage(event: Event) {
-    const language = (event.currentTarget as HTMLSelectElement).value;
+  function switchEditingLanguage(language: string) {
     if (!language || language === editingLanguage) return;
     if (
       language !== translationStore.sourceLanguage &&
       !stableIdentityAvailable
     ) {
-      (event.currentTarget as HTMLSelectElement).value = editingLanguage;
       dialogErrorMessage =
         "Translation identity is unavailable for this scan. Refresh with the current extension build.";
       return;
@@ -1094,40 +1229,67 @@
     }
   }
 
-  let revealCount = 0;
+  let revealedInstance = $state(-1);
+  let revealing = $state(false);
 
-  async function revealInDocument() {
-    if (textPreview.active || textPreview.busy) return;
+  async function revealInDocument(direction = 1) {
+    if (
+      textPreview.active ||
+      textPreview.busy ||
+      textPreview.blocked ||
+      revealing ||
+      applying ||
+      saving
+    )
+      return;
     const row = selectedRow;
     if (!row || !window.cep) return;
+    const index =
+      revealedInstance < 0
+        ? direction < 0
+          ? row.count - 1
+          : 0
+        : (revealedInstance + direction + row.count) % row.count;
+    revealing = true;
+    dialogErrorMessage = "";
     try {
+      let found: boolean | undefined;
       if (row.hasStableIdentity && includeAllText) {
-        await evalTS(
+        found = await evalTS(
           "revealDocText",
           row.text,
-          revealCount++,
+          index,
           true,
           documentIdentity,
           row.signature,
           styles.map(({ id, key }) => ({ id, key })),
         );
       } else if (row.hasStableIdentity) {
-        await evalTS(
+        found = await evalTS(
           "revealDocText",
           row.text,
-          revealCount++,
+          index,
           false,
           documentIdentity,
           row.signature,
           styles.map(({ id, key }) => ({ id, key })),
         );
       } else if (includeAllText) {
-        await evalTS("revealDocText", row.text, revealCount++, true);
+        found = await evalTS("revealDocText", row.text, index, true);
       } else {
-        await evalTS("revealDocText", row.text, revealCount++);
+        found = await evalTS("revealDocText", row.text, index);
       }
+      if (!found) {
+        dialogErrorMessage =
+          "This text could not be found. Close the dialog and refresh the text list.";
+        return;
+      }
+      revealedInstance = index;
     } catch (error) {
       console.error("[ai2svelte] revealDocText failed:", error);
+      dialogErrorMessage = `Could not show this instance: ${getErrorMessage(error)}`;
+    } finally {
+      revealing = false;
     }
   }
 
@@ -1306,15 +1468,47 @@
     };
 
     csi.addEventListener("documentAfterActivate", handleDocumentChange);
-    void refreshText();
+    ensureSelectionListener();
+    selectionHandler = syncSelection;
+    void refreshText().then(syncSelection);
 
     return () => {
+      if (selectionHandler === syncSelection) selectionHandler = null;
       unmounted = true;
       loadGeneration++;
       csi.removeEventListener("documentAfterActivate", handleDocumentChange);
     };
   });
 </script>
+
+{#snippet badgeAccessory()}
+  {#if targetLanguages.length}
+    <span
+      class="language-status"
+      aria-label="Translation progress by language"
+      use:tooltip={{
+        ...tooltipSettings,
+        content: languageStatusTooltip,
+        html: true,
+        placement: "bottom-end",
+        delay: 0,
+      }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="3.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M12 17v-6M12 7h.01" />
+      </svg>
+    </span>
+  {/if}
+{/snippet}
 
 {#snippet warningIcon()}
   <svg
@@ -1347,8 +1541,8 @@
         segment.parts,
       )}{:else if reveal}<span
         class="styled clickable"
-        style:--style-hue={styleColor(segment.styleId).hue}
         style:--style-color={styleColor(segment.styleId).background}
+        style:--style-hue={styleColor(segment.styleId).hue}
         title={`${styleTitle(segment.styleId)} (click to show in Illustrator)`}
         role="button"
         tabindex="0"
@@ -1360,14 +1554,18 @@
           }
         }}
         ><span class="style-tag" aria-hidden="true">{segment.styleId}</span
-        >{@render highlightedText(segment.parts)}</span
+        ><span class="styled-content"
+          >{@render highlightedText(segment.parts)}</span
+        ></span
       >{:else}<span
         class="styled"
-        style:--style-hue={styleColor(segment.styleId).hue}
         style:--style-color={styleColor(segment.styleId).background}
+        style:--style-hue={styleColor(segment.styleId).hue}
         title={styleTitle(segment.styleId)}
         ><span class="style-tag" aria-hidden="true">{segment.styleId}</span
-        >{@render highlightedText(segment.parts)}</span
+        ><span class="styled-content"
+          >{@render highlightedText(segment.parts)}</span
+        ></span
       >{/if}
   {/each}
 {/snippet}
@@ -1396,69 +1594,77 @@
       </button>
     </div>
 
-    <div class="preview-language-control" bind:this={previewLanguageField}>
-      <div class="preview-language-header">
-        <span class="preview-language-label">Preview language</span>
+    <div class="language-card">
+      <SectionTitle title="Translation preview" />
+      <p class="language-card-description">
+        Show the artwork in another language on the canvas. Use Manage languages
+        in the menu to add or remove languages.
+      </p>
+      <div class="preview-language-control" bind:this={previewLanguageField}>
+        <div class="preview-language-header">
+          <span class="preview-language-label">Preview language</span>
+        </div>
+        <div class="preview-language-picker">
+          <Dropdown
+            id="preview-language"
+            ariaLabel="Preview language"
+            menuAnchor={previewLanguageField}
+            options={translationStore.languages}
+            optionLabels={previewLanguageLabels}
+            badge={translationStore.languages.length}
+            {badgeAccessory}
+            actionLabel="Manage languages"
+            actionDisabled={translationDataInvalid ||
+              loading ||
+              applying ||
+              saving ||
+              textPreview.active ||
+              textPreview.busy ||
+              textPreview.blocked}
+            onAction={() => {
+              changingSource = false;
+              languageDialog?.showModal();
+            }}
+            bind:value={selectedPreviewLanguage}
+            disabled={loading ||
+              applying ||
+              saving ||
+              textPreview.busy ||
+              textPreview.blocked ||
+              $updateInProgress ||
+              $ai2svelteInProgress ||
+              !documentIdentity}
+            onValueChange={changePreview}
+          />
+        </div>
       </div>
-      <div class="preview-language-picker">
-        <Dropdown
-          id="preview-language"
-          ariaLabel="Preview language"
-          menuAnchor={previewLanguageField}
-          options={translationStore.languages}
-          optionLabels={previewLanguageLabels}
-          badge={translationStore.languages.length}
-          actionLabel="Manage languages"
-          actionDisabled={translationDataInvalid ||
-            loading ||
-            applying ||
-            saving ||
-            textPreview.active ||
-            textPreview.busy ||
-            textPreview.blocked}
-          onAction={() => {
-            pendingRemoval = "";
-            languageDialog?.showModal();
-          }}
-          bind:value={selectedPreviewLanguage}
-          disabled={loading ||
-            applying ||
-            saving ||
-            textPreview.busy ||
-            textPreview.blocked ||
-            $updateInProgress ||
-            $ai2svelteInProgress ||
-            !documentIdentity}
-          onValueChange={changePreview}
-        />
-      </div>
+      {#if textPreview.active}
+        <div class="preview-warning" role="status">
+          <span class="preview-warning-icon">{@render warningIcon()}</span>
+          <p class="preview-explanation">
+            Temporary preview: switching languages, saving translations, or
+            leaving Text discards canvas edits. Missing translations show source
+            text in red with a white outline. Export fonts remain from the
+            original document; set a language-specific font in export CSS, e.g.
+            <code
+              >.ai2svelte[lang="hi"], .ai2svelte [lang="hi"] &#123; font-family:
+              … &#125;</code
+            >.
+          </p>
+          <p class="preview-counts">
+            {textPreview.translated} translated · {textPreview.untranslated}
+            untranslated · {textPreview.overflowed} overflowing
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={textPreview.busy || saving}
+          onclick={async () => {
+            if (confirmLeave()) await returnToOriginal();
+          }}>Return to original</button
+        >
+      {/if}
     </div>
-    {#if textPreview.active}
-      <div class="preview-warning" role="status">
-        <span class="preview-warning-icon">{@render warningIcon()}</span>
-        <p class="preview-explanation">
-          Temporary preview: switching languages, saving translations, or
-          leaving Text discards canvas edits. Missing translations show source
-          text in red with a white outline. Export fonts remain from the
-          original document; set a language-specific font in export CSS, e.g.
-          <code
-            >.ai2svelte[lang="hi"], .ai2svelte [lang="hi"] &#123; font-family: …
-            &#125;</code
-          >.
-        </p>
-        <p class="preview-counts">
-          {textPreview.translated} translated · {textPreview.untranslated}
-          untranslated · {textPreview.overflowed} overflowing
-        </p>
-      </div>
-      <button
-        type="button"
-        disabled={textPreview.busy || saving}
-        onclick={async () => {
-          if (confirmLeave()) await returnToOriginal();
-        }}>Return to original</button
-      >
-    {/if}
     {#if textPreview.error}
       <p class="feedback error" role="alert">{textPreview.error}</p>
     {/if}
@@ -1549,6 +1755,7 @@
             <li>
               <button
                 class="text-card"
+                class:highlighted={highlightedSignatures.has(row.signature)}
                 type="button"
                 aria-label={`Edit text: ${row.text}`}
                 aria-describedby={`text-matches-${index}`}
@@ -1622,25 +1829,62 @@
     <div class="edit-content">
       <div class="editor-group">
         <div class="label-row original-label">
-          <p class="dialog-label">Original text</p>
-          {#if isEditingSource && selectedRow.inconsistent}
+          <div class="original-heading">
+            <p class="dialog-label">Original text</p>
+            {#if isEditingSource && selectedRow.inconsistent}
+              <button
+                class="label-icon inconsistency-help"
+                type="button"
+                aria-label="{inconsistentTitle}. {inconsistencyNote(
+                  selectedRow.count,
+                )}"
+                use:tooltip={{
+                  ...tooltipSettings,
+                  content: inconsistencyNote(selectedRow.count),
+                  target: 'dialog[aria-labelledby="replacement-title"]',
+                  placement: "bottom-end",
+                  delay: 0,
+                }}
+              >
+                {@render warningIcon()}
+              </button>
+            {/if}
+          </div>
+          <div
+            class="instance-navigation"
+            role="group"
+            aria-label="Text instances"
+          >
             <button
-              class="label-icon inconsistency-help"
+              class="inline-action"
               type="button"
-              aria-label="{inconsistentTitle}. {inconsistencyNote(
-                selectedRow.count,
-              )}"
-              use:tooltip={{
-                ...tooltipSettings,
-                content: inconsistencyNote(selectedRow.count),
-                target: 'dialog[aria-labelledby="replacement-title"]',
-                placement: "bottom-end",
-                delay: 0,
-              }}
+              aria-label="Previous text instance"
+              onclick={() => revealInDocument(-1)}
+              disabled={revealing ||
+                applying ||
+                saving ||
+                textPreview.active ||
+                textPreview.busy ||
+                textPreview.blocked ||
+                !window.cep}>&larr;</button
             >
-              {@render warningIcon()}
-            </button>
-          {/if}
+            <span aria-live="polite">
+              {revealedInstance + 1}/{selectedRow.count}
+            </span>
+            <button
+              class="inline-action"
+              type="button"
+              aria-label="Next text instance"
+              onclick={() => revealInDocument()}
+              disabled={revealing ||
+                applying ||
+                saving ||
+                textPreview.active ||
+                textPreview.busy ||
+                textPreview.blocked ||
+                !window.cep}>&rarr;</button
+            >
+          </div>
         </div>
         <p class="original-text">
           {@render styledText(selectedRow.text, isEditingSource)}
@@ -1648,28 +1892,25 @@
       </div>
       <div class="editor-group">
         <label class="dialog-label" for="edit-language">Language</label>
-        <div class="language-select">
-          <select
-            class="translation-select language-picker"
+        <div class="language-dropdown">
+          <Dropdown
             id="edit-language"
-            value={editingLanguage}
-            onchange={switchEditingLanguage}
+            ariaLabel="Language"
+            options={translationStore.languages}
+            optionLabels={editingLanguageLabels}
+            disabledOptions={disabledEditingLanguages}
             disabled={applying || saving}
-          >
-            {#each translationStore.languages as language (language)}
-              <option
-                value={language}
-                disabled={textPreview.active &&
-                  language === translationStore.sourceLanguage}
-              >
-                {languageDisplayName(language)} ({language}){language ===
-                translationStore.sourceLanguage
-                  ? " — Source"
-                  : " — Translation"}
-              </option>
-            {/each}
-          </select>
+            value={editingLanguage}
+            portalTarget={replacementDialog}
+            onValueChange={switchEditingLanguage}
+          />
         </div>
+        {#if !stableIdentityAvailable}
+          <p class="feedback" role="status">
+            Translation identity is unavailable for this scan. Refresh with the
+            current extension build to edit translations.
+          </p>
+        {/if}
       </div>
       <div class="editor-group">
         <div class="label-row editor-label">
@@ -1803,12 +2044,18 @@
       {#if !isEditingSource && orphanMessages.length > 0}
         <div class="orphan-reassign">
           <label for="orphan-message">Reassign saved translations</label>
-          <select id="orphan-message" bind:value={selectedOrphanId}>
-            <option value="">Choose an unmatched source…</option>
-            {#each orphanMessages as orphan (orphan.id)}
-              <option value={orphan.id}>{orphan.sourceText}</option>
-            {/each}
-          </select>
+          <div class="language-select">
+            <select
+              class="translation-select"
+              id="orphan-message"
+              bind:value={selectedOrphanId}
+            >
+              <option value="">Choose an unmatched source…</option>
+              {#each orphanMessages as orphan (orphan.id)}
+                <option value={orphan.id}>{orphan.sourceText}</option>
+              {/each}
+            </select>
+          </div>
           <button
             class="inline-action"
             type="button"
@@ -1871,89 +2118,86 @@
   bind:element={languageDialog}
   busy={saving}
   onclose={() => {
-    pendingRemoval = "";
-    promptedNewSource = "";
-    promptedNewSourceError = "";
+    changingSource = false;
   }}
 >
-  {#if pendingRemoval}
+  {#if changingSource}
     <p>
-      Which language is the document written in? The source declaration does not
-      change Illustrator text or update saved translations. Removing
-      {pendingRemoval} permanently deletes all of its saved translations.
+      Choose the language the artwork text is written in. This only relabels the
+      source: Illustrator text and saved translations don't change.
     </p>
-    <label class="dialog-label" for="new-source-language"
-      >Document language</label
+    <label class="dialog-label" for="new-source-language">Source language</label
     >
-    <select
-      class="translation-select"
-      id="new-source-language"
-      bind:value={promptedSourceLanguage}
-      disabled={saving}
-    >
-      {#each translationStore.languages.filter((language) => language !== pendingRemoval) as language (language)}
-        <option value={language}
-          >{languageDisplayName(language)} ({language})</option
-        >
-      {/each}
-      {#if promptedSourceLanguage && !translationStore.languages.includes(promptedSourceLanguage)}
-        <option value={promptedSourceLanguage}>{promptedSourceLanguage}</option>
-      {/if}
-    </select>
-    <label class="dialog-label" for="add-source-language"
-      >Or add a language</label
-    >
-    <div class="language-add-row">
+    <div class="language-dropdown">
+      <Dropdown
+        id="new-source-language"
+        ariaLabel="Source language"
+        options={newSourceOptions}
+        optionLabels={newSourceLabels}
+        disabled={saving}
+        portalTarget={languageDialog}
+        bind:value={newSourceTag}
+      />
+    </div>
+    {#if newSourceTag === CUSTOM_LANGUAGE_TAG}
       <input
-        id="add-source-language"
+        class="new-source-custom"
+        aria-label="Custom source language tag"
         name="source-language-tag"
         type="text"
         autocomplete="off"
-        bind:value={promptedNewSource}
         placeholder="e.g. fr-CA…"
+        bind:value={newSourceCustom}
         disabled={saving}
       />
-      <button
-        class="inline-action"
-        type="button"
-        onclick={useNewSourceLanguage}
-        disabled={saving}>Use tag</button
-      >
-    </div>
-    {#if promptedNewSourceError}
-      <p class="feedback error" role="alert">{promptedNewSourceError}</p>
     {/if}
-    {#if languageError}
-      <p class="feedback error" role="alert">{languageError}</p>
+    {#if newSourceError}
+      <p class="feedback error" role="alert">{newSourceError}</p>
     {/if}
   {:else}
     <p class="feedback language-guidance">
-      Select one source language. Removing a target keeps its saved
-      translations.
+      The source is the language the artwork is written in. Removing a
+      translation language deletes its saved translations.
     </p>
     <div class="language-list">
       {#each translationStore.languages as language (language)}
         <div class="language-chip">
-          {#if language !== translationStore.sourceLanguage}
+          <span class="language-chip-name"
+            >{languageDisplayName(language)} ({language})</span
+          >
+          {#if language === translationStore.sourceLanguage}
+            <span class="source-language">Source</span>
             <button
               type="button"
               class="language-source-button"
-              onclick={() => changeSourceLanguage(language)}
+              aria-label={`Change source language ${language}`}
+              onclick={beginChangeSource}
               disabled={translationDataInvalid || loading || applying || saving}
-              >Set source</button
+              >Change</button
             >
           {:else}
-            <span class="source-language">Source</span>
+            <button
+              type="button"
+              class="language-remove"
+              aria-label={`Remove ${language}`}
+              onclick={() => beginRemoveLanguage(language)}
+              disabled={translationDataInvalid || loading || applying || saving}
+              title={`Remove ${language}`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+              </svg>
+            </button>
           {/if}
-          <span>{languageDisplayName(language)} ({language})</span>
-          <button
-            type="button"
-            class="language-remove"
-            aria-label={`Remove ${language}`}
-            onclick={() => beginRemoveLanguage(language)}
-            disabled={translationDataInvalid || loading || applying || saving}
-            >Remove</button
-          >
         </div>
       {/each}
     </div>
@@ -1966,7 +2210,7 @@
     >
       <div class="language-select">
         <select
-          class="translation-select language-picker"
+          class="translation-select"
           aria-label="Add document language"
           bind:value={newLanguageTag}
           disabled={translationDataInvalid || loading || applying || saving}
@@ -2009,21 +2253,21 @@
     {/if}
   {/if}
   {#snippet actions()}
-    {#if pendingRemoval}
+    {#if changingSource}
       <button
         class="dialog-button"
         type="button"
-        onclick={() => languageDialog?.close()}
+        onclick={() => (changingSource = false)}
         disabled={saving}>Cancel</button
       >
       <button
         class="dialog-button primary"
         type="button"
-        onclick={confirmSourceRemoval}
+        onclick={confirmSourceChange}
         disabled={saving ||
-          !promptedSourceLanguage ||
-          promptedSourceLanguage === pendingRemoval}
-        >Remove {pendingRemoval}</button
+          !newSourceTag ||
+          (newSourceTag === CUSTOM_LANGUAGE_TAG && !newSourceCustom.trim())}
+        >Change source</button
       >
     {:else}
       <button
@@ -2051,7 +2295,7 @@
     height: 0;
     margin: 0;
     border: 0;
-    border-top: 1px solid var(--color-border);
+    border-top: 1px solid var(--color-page-divider);
   }
 
   .toolbar {
@@ -2100,9 +2344,37 @@
     min-width: 0;
     min-height: 2.5rem;
     padding: 0 var(--space-m);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-sm);
     background: var(--color-control);
+  }
+
+  .language-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: var(--space-s);
+    background-color: var(--color-secondary);
+    border: 1px solid var(--color-surface-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-surface);
+
+    :global(.section) {
+      align-items: center;
+      padding-top: var(--space-s);
+    }
+
+    :global(hr) {
+      display: none;
+    }
+  }
+
+  .language-card-description {
+    margin: 0;
+    padding: 0 0.25rem;
+    font-size: var(--font-size-sm);
+    line-height: 1.4;
+    color: var(--color-text-secondary);
   }
 
   .preview-language-control {
@@ -2111,7 +2383,7 @@
     flex-direction: column;
     width: 100%;
     min-width: 0;
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-sm);
     background: var(--color-control);
   }
@@ -2153,6 +2425,25 @@
     color: var(--color-text);
   }
 
+  // Matches Dropdown's .dropdown-badge.
+  .language-status {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--color-border);
+    color: var(--color-text);
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
   .source-language {
     min-width: 0;
     overflow: hidden;
@@ -2166,9 +2457,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-xs);
-    max-height: 10rem;
     margin: var(--space-s) 0;
-    overflow: auto;
   }
 
   .language-chip,
@@ -2180,7 +2469,6 @@
   }
 
   .language-chip {
-    justify-content: space-between;
     padding: var(--space-xs) var(--space-s);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
@@ -2189,7 +2477,20 @@
     font-size: var(--font-size-sm);
   }
 
+  .new-source-custom {
+    margin-top: var(--space-xs);
+  }
+
+  .language-chip-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .language-add-row input,
+  .new-source-custom,
   .translation-select {
     box-sizing: border-box;
     flex: 1;
@@ -2197,11 +2498,21 @@
     width: 100%;
     min-height: 2.5rem;
     padding: 0 var(--space-m);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-md);
     background: var(--color-control);
     color: var(--color-text);
     font: inherit;
+  }
+
+  .translation-select:focus-visible {
+    outline: 2px solid var(--color-accent-primary);
+    outline-offset: 1px;
+  }
+
+  .translation-select:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .language-source-button,
@@ -2225,7 +2536,14 @@
   }
 
   .language-remove {
-    color: var(--color-text-secondary);
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--color-warning);
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
   }
 
   .language-select {
@@ -2234,7 +2552,7 @@
     min-width: 0;
   }
 
-  .language-picker {
+  .language-select .translation-select {
     appearance: none;
     padding-left: var(--space-s);
     padding-right: calc(var(--space-m) + 1rem);
@@ -2253,10 +2571,35 @@
     transform: translateY(-65%) rotate(45deg);
   }
 
+  .language-dropdown {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .language-dropdown :global(.dropdown-container),
+  .language-dropdown :global(.selected-option) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .language-dropdown :global(.selected-option) {
+    box-sizing: border-box;
+    min-height: 2.5rem;
+    padding: 0 var(--space-m);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-md);
+    background: var(--color-control);
+  }
+
+  .language-dropdown :global(.selected-option:focus-visible) {
+    outline: 2px solid var(--color-accent-primary);
+    outline-offset: 1px;
+  }
+
   .inline-action {
     padding: var(--space-xs) var(--space-s);
     border-radius: var(--radius-sm);
-    background: var(--color-secondary);
+    background: var(--color-control);
     color: var(--color-text);
     white-space: nowrap;
   }
@@ -2342,11 +2685,18 @@
     min-height: 2.5rem;
     padding: var(--space-s) var(--space-m);
     padding-left: calc(var(--space-m) + 1em + var(--space-s));
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-sm);
     background: var(--color-control);
     color: var(--color-text);
     font: inherit;
+  }
+
+  /* On the light grey page, controls read as white surfaces like the cards. */
+  :global([data-theme="light"]) .search-input,
+  :global([data-theme="light"]) .sort-control {
+    background: var(--color-primary);
+    box-shadow: var(--shadow-surface);
   }
 
   .search-input::placeholder {
@@ -2422,9 +2772,14 @@
     color: var(--color-warning);
   }
 
+  /* Padding gives card shadows room inside the scroll clip; the negative
+     margin keeps the cards aligned with the rest of the tab. */
   .text-results {
     flex: 1;
     min-height: 0;
+    margin: calc(-1 * var(--space-s));
+    margin-bottom: 0;
+    padding: var(--space-s);
     overflow: auto;
     overscroll-behavior: contain;
   }
@@ -2445,9 +2800,10 @@
     width: 100%;
     min-width: 0;
     padding: var(--space-m);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-surface-border);
     border-radius: var(--radius-lg);
     background: var(--color-primary);
+    box-shadow: var(--shadow-surface);
     color: var(--color-text);
     font: inherit;
     text-align: left;
@@ -2455,7 +2811,13 @@
   }
 
   .text-card:hover:not(:disabled) {
-    background: var(--color-secondary);
+    background: var(--color-surface-hover);
+    box-shadow: var(--shadow-surface-hover);
+  }
+
+  .text-card.highlighted {
+    border-color: var(--color-accent-primary);
+    box-shadow: 0 0 0 2px var(--color-accent-primary);
   }
 
   .text-card:focus-visible {
@@ -2469,7 +2831,7 @@
     margin-left: var(--space-s);
     padding: var(--space-3xs) var(--space-2xs);
     border-radius: 999px;
-    background: var(--color-secondary);
+    background: var(--color-control);
     font-size: inherit;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -2497,6 +2859,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-family: "Inter", sans-serif;
+    font-size: var(--font-size-lg);
   }
 
   textarea {
@@ -2505,9 +2868,9 @@
     min-width: 0;
     resize: vertical;
     padding: var(--space-xs);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-sm);
-    background: var(--color-secondary);
+    background: var(--color-control);
     color: var(--color-text);
     font: inherit;
   }
@@ -2515,7 +2878,7 @@
   textarea {
     margin-top: var(--space-xs);
     background: var(--color-control);
-    font-family: "Geist Mono", monospace;
+    font-family: "Inter", sans-serif;
   }
 
   .dialog-label {
@@ -2566,7 +2929,16 @@
     padding-right: 2rem;
   }
 
-  .original-label .label-icon,
+  .edit-content .original-label {
+    padding-right: 0;
+  }
+
+  .original-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+  }
+
   .editor-label .label-icon {
     position: absolute;
     top: 50%;
@@ -2622,21 +2994,69 @@
   }
 
   .styled {
-    border-radius: var(--radius-sm);
-    background: hsl(var(--style-hue) 70% 55% / 0.3);
-    box-shadow: inset 0 -2px hsl(var(--style-hue) 70% 55%);
     font-family: "Inter", sans-serif;
   }
 
+  .instance-navigation {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: var(--space-2xs);
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+  }
+
+  .instance-navigation span {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .instance-navigation .inline-action {
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    padding: var(--space-2xs);
+    line-height: 1;
+  }
+
+  .styled-content {
+    font-family: inherit;
+    box-shadow: inset 0 -2pt var(--style-color);
+  }
+
+  .card-text mark,
+  .original-text mark {
+    font-family: inherit;
+  }
+
   .style-tag {
-    margin-right: 2px;
-    padding: 0 3px;
-    border-radius: var(--radius-sm);
+    display: inline-block;
+    box-sizing: border-box;
+    width: 1.35em;
+    height: 1.35em;
+    text-align: center;
+    border-radius: 0;
     background: var(--style-color);
     color: var(--color-white);
     font-family: "Inter", sans-serif;
-    font-size: 0.75em;
-    vertical-align: 0.15em;
+    font-size: 0.95em;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 1.35;
+    vertical-align: text-bottom;
+  }
+
+  /* Light: soft tinted tags instead of solid dark blocks. */
+  :global([data-theme="light"]) .styled {
+    --style-tint: hsl(var(--style-hue) 75% 82%);
+  }
+
+  :global([data-theme="light"]) .style-tag {
+    background: var(--style-tint);
+    color: var(--style-color);
+  }
+
+  :global([data-theme="light"]) .styled-content {
+    box-shadow: inset 0 -2pt var(--style-tint);
   }
 
   .styled.clickable {
@@ -2675,6 +3095,21 @@
 
   .style-chip:active:not(:disabled) {
     box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.8);
+  }
+
+  :global([data-theme="light"]) .style-chip {
+    border-color: transparent;
+    background: hsl(var(--style-hue) 75% 82%);
+    color: var(--style-color);
+    font-weight: 700;
+  }
+
+  :global([data-theme="light"]) .style-chip:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--style-color);
+  }
+
+  :global([data-theme="light"]) .style-chip:active:not(:disabled) {
+    box-shadow: inset 0 0 0 2px var(--style-color);
   }
 
   .style-chip:disabled {

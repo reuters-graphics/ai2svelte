@@ -15,6 +15,7 @@ export const csi = {
   getApplicationID: vi.fn().mockReturnValue(""),
   getExtensionID: vi.fn().mockReturnValue(""),
   openURLInDefaultBrowser: vi.fn(),
+  resizeContent: vi.fn(),
 };
 
 export const listenTS = vi.fn();

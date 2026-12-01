@@ -3,6 +3,20 @@ import { render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { tick } from "svelte";
 import { csi, evalTS } from "../../../__mocks__/bolt";
+
+const { selectionListeners } = vi.hoisted(() => ({
+  selectionListeners: [] as Array<() => Promise<void>>,
+}));
+vi.mock("../../../../public/BoltHostAdapter.js", () => ({
+  AIEvent: { ART_SELECTION_CHANGED: "artSelectionChanged" },
+  AIEventAdapter: {
+    getInstance: () => ({
+      addEventListener: (_type: string, fn: () => Promise<void>) =>
+        selectionListeners.push(fn),
+    }),
+  },
+}));
+
 import Text from "../Text.svelte";
 import {
   canonicalizeTextTranslationStore,
@@ -67,6 +81,13 @@ describe("Text tab", () => {
       }
     }
   });
+
+  async function chooseLanguage(language: string) {
+    await userEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    await userEvent.click(
+      await screen.findByText(new RegExp(`\\(${language}\\) —`)),
+    );
+  }
 
   function mockPreviewDocument() {
     let store: TextTranslationStore = {
@@ -328,8 +349,77 @@ describe("Text tab", () => {
     expect(picker).toBeEnabled();
     expect(picker).toHaveTextContent(/English \(en\).*Source/);
     expect(picker).toHaveTextContent("1");
+    expect(
+      screen.queryByLabelText("Translation progress by language"),
+    ).not.toBeInTheDocument();
     await userEvent.click(picker);
     expect(manageOption()).not.toHaveAttribute("data-disabled");
+  });
+
+  it("shows per-language progress over repeated text only in the status tooltip", async () => {
+    const message = (
+      id: string,
+      signature: string,
+      translations: Record<string, string>,
+    ) => ({
+      id,
+      signature,
+      sourceText: signature,
+      styleKeys: [],
+      translations: Object.fromEntries(
+        Object.entries(translations).map(([language, text]) => [
+          language,
+          [{ text, styleKey: null }],
+        ]),
+      ),
+    });
+    evalTS.mockImplementation(async (name: string) => {
+      if (name === "fetchDocSelectors")
+        return {
+          groups: [
+            { text: "A", count: 2, signature: "A", styleKeys: [] },
+            { text: "B", count: 3, signature: "B", styleKeys: [] },
+            { text: "C", count: 1, signature: "C", styleKeys: [] },
+          ],
+          styles: [],
+          identity: "/project/map.ai",
+        };
+      if (name === "getActiveDocumentIdentity") return "/project/map.ai";
+      if (name === "fetchTextTranslationDocument")
+        return {
+          identity: "/project/map.ai",
+          data: {
+            schemaVersion: 1,
+            sourceLanguage: "en",
+            languages: ["en", "fr", "de"],
+            nextMessageId: 4,
+            messages: [
+              message("m1", "A", { fr: "a", de: "a" }),
+              message("m2", "B", { fr: "b" }),
+              message("m3", "C", { de: "c" }),
+            ],
+          },
+        };
+    });
+    render(Text);
+    const status = await screen.findByLabelText(
+      "Translation progress by language",
+    );
+    await userEvent.hover(status);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent(/English \(en\)\s*Source/);
+    expect(tooltip).toHaveTextContent(/\(fr\)\s*100%/);
+    expect(tooltip).toHaveTextContent(/\(de\)\s*50%/);
+    expect(tooltip).toHaveTextContent(/more than once/);
+    expect(tooltip.querySelector("li")).toBeNull();
+    expect(tooltip.querySelectorAll("svg.language-status-ring")).toHaveLength(
+      2,
+    );
+    await userEvent.unhover(status);
+    tooltip.dispatchEvent(new Event("animationend"));
+    await waitFor(() =>
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
+    );
   });
 
   it("lists repeated text and applies a replacement from the dialog", async () => {
@@ -578,7 +668,7 @@ describe("Text tab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(dialog).not.toHaveAttribute("open");
-    expect(evalTS).toHaveBeenCalledTimes(3);
+    expect(evalTS).toHaveBeenCalledTimes(4);
   });
 
   it("shows an empty state when all text occurs only once", async () => {
@@ -634,7 +724,42 @@ describe("Text tab", () => {
     expect(
       screen.queryByText("No text matches your search."),
     ).not.toBeInTheDocument();
-    expect(evalTS).toHaveBeenCalledTimes(3);
+    expect(evalTS).toHaveBeenCalledTimes(4);
+  });
+
+  it("highlights the card of text selected in Illustrator only when it is in the filtered list", async () => {
+    let selected: string[] = [];
+    evalTS.mockImplementation(async (name: string) => {
+      if (name === "fetchSelectedText") return selected;
+      if (name === "fetchDocSelectors")
+        return {
+          groups: [
+            { text: "Bridge destroyed", count: 2 },
+            { text: "River flood", count: 2 },
+          ],
+          styles: [],
+        };
+      return undefined;
+    });
+
+    render(Text);
+    const card = await screen.findByRole("button", {
+      name: "Edit text: Bridge destroyed",
+    });
+    expect(card).not.toHaveClass("highlighted");
+
+    selected = ["bridge  destroyed"];
+    await selectionListeners[0]();
+    await waitFor(() => expect(card).toHaveClass("highlighted"));
+
+    await userEvent.type(
+      screen.getByRole("searchbox", { name: "Search text" }),
+      "river",
+    );
+    expect(card).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Edit text: River flood" }),
+    ).not.toHaveClass("highlighted");
   });
 
   it("highlights search matches across styles and line breaks", async () => {
@@ -1013,6 +1138,16 @@ describe("Text tab", () => {
     }
     expect(colors[12]).toBe(colors[0]);
 
+    const styledText = trigger.querySelector<HTMLElement>(".styled");
+    const styleTag = trigger.querySelector<HTMLElement>(".style-tag");
+    const styledContent = trigger.querySelector<HTMLElement>(".styled-content");
+    expect(styledText).not.toBeNull();
+    expect(styleTag).not.toBeNull();
+    expect(styledContent).not.toBeNull();
+    expect(styleTag).toHaveTextContent("1");
+    expect(styleTag!.nextElementSibling).toBe(styledContent);
+    expect(styledText!.style.getPropertyValue("--style-color")).toBe(colors[0]);
+
     await userEvent.click(trigger);
     for (const style of styles) {
       const chip = screen.getByRole("button", {
@@ -1132,7 +1267,7 @@ describe("Text tab", () => {
     await waitFor(() =>
       expect(evalTS).toHaveBeenCalledWith("fetchDocSelectors", true),
     );
-    expect(evalTS).toHaveBeenCalledTimes(3);
+    expect(evalTS).toHaveBeenCalledTimes(4);
     expect(
       await screen.findByText(
         "No matching text found across multiple artboards.",
@@ -1196,6 +1331,57 @@ describe("Text tab", () => {
       screen.queryByText("Scanning Illustrator text…"),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toBeInTheDocument();
+  });
+
+  it("cycles plain text instances in both directions and resets on reopen", async () => {
+    evalTS.mockImplementation(async (name: string) =>
+      name === "fetchDocSelectors"
+        ? { groups: [{ text: "Label", count: 2 }], styles: [] }
+        : true,
+    );
+    render(Text);
+    const card = await screen.findByRole("button", {
+      name: "Edit text: Label",
+    });
+    await userEvent.click(card);
+    evalTS.mockClear();
+    const next = screen.getByRole("button", { name: "Next text instance" });
+    const previous = screen.getByRole("button", {
+      name: "Previous text instance",
+    });
+    await userEvent.click(previous);
+    expect(evalTS).toHaveBeenLastCalledWith("revealDocText", "Label", 1);
+    expect(screen.getByText("2/2")).toBeInTheDocument();
+    await userEvent.click(next);
+    expect(evalTS).toHaveBeenLastCalledWith("revealDocText", "Label", 0);
+    await userEvent.click(previous);
+    expect(evalTS).toHaveBeenLastCalledWith("revealDocText", "Label", 1);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(card);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Next text instance" }),
+    );
+    expect(evalTS).toHaveBeenLastCalledWith("revealDocText", "Label", 0);
+  });
+
+  it("reports failed reveals without advancing the instance", async () => {
+    evalTS.mockImplementation(async (name: string) =>
+      name === "fetchDocSelectors"
+        ? { groups: [{ text: "Label", count: 2 }], styles: [] }
+        : false,
+    );
+    render(Text);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit text: Label" }),
+    );
+    evalTS.mockClear();
+    const next = screen.getByRole("button", { name: "Next text instance" });
+    await userEvent.click(next);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This text could not be found",
+    );
+    await userEvent.click(next);
+    expect(evalTS).toHaveBeenNthCalledWith(2, "revealDocText", "Label", 0);
   });
 
   it("pans Illustrator to the text when styled original text is clicked", async () => {
@@ -1302,10 +1488,13 @@ describe("Text tab", () => {
       expect.objectContaining({ languages: ["en", "fr-CA"] }),
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Remove en" }));
     expect(
-      screen.getByText(/Which language is the document written in/),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Remove en" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change source language en" }),
+    );
+    expect(screen.getByText(/only relabels the/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(savedStore.sourceLanguage).toBe("en");
     expect(savedStore.languages).toEqual(["en", "fr-CA"]);
@@ -1349,8 +1538,8 @@ describe("Text tab", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit text: Label" }),
     );
-    const target = screen.getByLabelText("Language");
-    expect(target).toHaveValue("en");
+    const target = screen.getByRole("combobox", { name: "Language" });
+    expect(target).toHaveTextContent(/\(en\) — Source/);
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(
       screen.queryByText(/Translations use the original layout/),
@@ -1358,27 +1547,27 @@ describe("Text tab", () => {
     const sourceEditor = screen.getByRole("textbox", { name: "New text" });
     expect(sourceEditor).toHaveValue("Label");
     await userEvent.type(sourceEditor, " updated");
-    await userEvent.selectOptions(target, "fr");
+    await chooseLanguage("fr");
     const editor = screen.getByRole("textbox", { name: "New text" });
     expect(editor).toHaveValue("");
     await userEvent.type(editor, "Salut");
-    await userEvent.selectOptions(target, "en");
+    await chooseLanguage("en");
     expect(screen.getByRole("textbox", { name: "New text" })).toHaveValue(
       "Label updated",
     );
     expect(
       screen.getByRole("button", { name: "Apply to 2 frames" }),
     ).toBeEnabled();
-    await userEvent.selectOptions(target, "fr");
+    await chooseLanguage("fr");
     expect(screen.getByRole("textbox", { name: "New text" })).toHaveValue(
       "Salut",
     );
-    await userEvent.selectOptions(target, "de");
+    await chooseLanguage("de");
     await userEvent.type(
       screen.getByRole("textbox", { name: "New text" }),
       "Hallo",
     );
-    await userEvent.selectOptions(target, "fr");
+    await chooseLanguage("fr");
     expect(screen.getByRole("textbox", { name: "New text" })).toHaveValue(
       "Salut",
     );
@@ -1459,7 +1648,7 @@ describe("Text tab", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit text: Label" }),
     );
-    await userEvent.selectOptions(screen.getByLabelText("Language"), "fr");
+    await chooseLanguage("fr");
     const editor = screen.getByRole("textbox", { name: "New text" });
     await userEvent.type(editor, "Bonjour");
     await userEvent.click(
@@ -1554,7 +1743,7 @@ describe("Text tab", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit text: Label" }),
     );
-    await userEvent.selectOptions(screen.getByLabelText("Language"), "fr");
+    await chooseLanguage("fr");
     const editor = screen.getByRole("textbox", {
       name: "New text",
     }) as HTMLTextAreaElement;
@@ -1580,7 +1769,7 @@ describe("Text tab", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit text: Label" }),
     );
-    await userEvent.selectOptions(screen.getByLabelText("Language"), "fr");
+    await chooseLanguage("fr");
     const invalidEditor = screen.getByRole("textbox", {
       name: "New text",
     }) as HTMLTextAreaElement;
@@ -1730,7 +1919,7 @@ describe("Text tab", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit text: Label" }),
     );
-    await userEvent.selectOptions(screen.getByLabelText("Language"), "fr");
+    await chooseLanguage("fr");
     await userEvent.selectOptions(
       screen.getByLabelText("Reassign saved translations"),
       "m2",
@@ -1948,20 +2137,25 @@ describe("Text tab", () => {
       expect(db.saved.languages).toEqual(["en", "fr", "de"]);
     });
 
-    it("deletes the removed source language data atomically", async () => {
+    it("relabels the source to an unadded language and keeps target translations", async () => {
       const db = setup();
       db.saved.messages[0].translations.en = seg("Label");
       await openManage();
-      await userEvent.click(screen.getByRole("button", { name: "Remove en" }));
-      await userEvent.selectOptions(
-        screen.getByLabelText("Document language"),
-        "fr",
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change source language en" }),
       );
-      await userEvent.click(screen.getByRole("button", { name: "Remove en" }));
+      await userEvent.click(
+        screen.getByRole("combobox", { name: "Source language" }),
+      );
+      expect(screen.queryByText(/\(fr\)/)).not.toBeInTheDocument();
+      await userEvent.click(await screen.findByText("Spanish (es)"));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change source" }),
+      );
       await waitFor(() => {
-        expect(db.saved.sourceLanguage).toBe("fr");
+        expect(db.saved.sourceLanguage).toBe("es");
       });
-      expect(db.saved.languages).toEqual(["fr", "de"]);
+      expect(db.saved.languages).toEqual(["es", "fr", "de"]);
       for (const message of db.saved.messages) {
         expect(message.translations.en).toBeUndefined();
       }

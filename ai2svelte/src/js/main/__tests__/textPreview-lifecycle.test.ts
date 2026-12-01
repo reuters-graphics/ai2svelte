@@ -8,6 +8,10 @@ import { fetchSettings, saveSettings } from "../utils/utils";
 import { cacheObj, docName, settingsObject } from "../stores";
 import { userPreferences } from "../state.svelte";
 
+vi.mock("../../../public/BoltHostAdapter.js", () => ({
+  AIEvent: { ART_SELECTION_CHANGED: "artSelectionChanged" },
+  AIEventAdapter: { getInstance: () => ({ addEventListener: vi.fn() }) },
+}));
 vi.mock("../precheck/precheck.js", () => ({
   precheck: vi.fn().mockResolvedValue(undefined),
 }));

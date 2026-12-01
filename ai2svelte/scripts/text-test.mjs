@@ -112,7 +112,7 @@ try {
     ];
     var pasteboard = add("Across boards", 3, 390);
     var styled = [
-      add("Total: $5", 0, 330, 12),
+      add("Total: $5", 0, 330, 14),
       add("Total: $5", 1, 330, 18)
     ];
     highlight(styled[0], 7, red);
@@ -212,6 +212,19 @@ try {
     check(!group(data, "Straddling text with a long tail"), "Straddling frames must not count as multiple artboards");
     check(group(data, "Across boards").count === 3, "Include all matching artboard copies, excluding pasteboard");
     check(group(data, "Different sizes").count === 2, "Allow different base sizes");
+    var mixedSizes = [
+      add("Head tail", 0, 150, 14),
+      add("Head tail", 1, 150, 12)
+    ];
+    for (var m = 0; m < mixedSizes.length; m++) {
+      for (var mc = 5; mc < 9; mc++) {
+        mixedSizes[m].textRange.characters[mc].characterAttributes.fillColor = green;
+      }
+    }
+    check(group(A.fetchDocSelectors(), "Head tail").count === 2,
+      "Styled copies at different base sizes group together");
+    mixedSizes[0].remove();
+    mixedSizes[1].remove();
     var nearGroup = group(data, "Rock \\u2018n\\u2019 roll");
     check(nearGroup && nearGroup.count === 3 && nearGroup.inconsistent,
       "Quote and spacing variants merge into one inconsistent group");
@@ -230,7 +243,24 @@ try {
       "Second visible style should use tag 2, ignoring hidden styles");
     check(JSON.stringify(A.fetchDocSelectors()) === JSON.stringify(data),
       "Refreshing an unchanged document must keep style IDs stable");
+    doc.activeView.zoom = 0.1;
     check(A.revealDocText(styledGroup.text, 2), "Styled group should be revealable");
+    check(doc.activeView.zoom > 0.1, "Reveal zooms into the selected text");
+    check(doc.activeView.zoom <= 1, "Reveal keeps zoom at or below 100%");
+    var revealed = doc.selection[0];
+    var revealedBounds = revealed.geometricBounds;
+    var center = doc.activeView.centerPoint;
+    check(Math.abs(center[0] - (revealedBounds[0] + revealedBounds[2]) / 2) < 1 &&
+      Math.abs(center[1] - (revealedBounds[1] + revealedBounds[3]) / 2) < 1,
+      "Reveal centers the selected text");
+    check(A.revealDocText(styledGroup.text, 1) && !revealed.selected,
+      "Changing instance reveals a different copy");
+    check(A.revealDocText(styledGroup.text, 0, false, undefined,
+      styledGroup.signature, data.styles),
+      "Targeted reveal finds a styled group even when its visible tag is renumbered");
+    check(A.revealDocText(nearGroup.text, 0, false, undefined,
+      nearGroup.signature, data.styles),
+      "Targeted reveal still groups near-matching text variants");
     check(!unstyled.selected, "Reveal must not select the unstyled singleton");
     check(!A.revealDocText("Only here", 0), "Same-artboard-only text must not be revealable as a group");
     var result = A.replaceDocText(nearGroup.text, nearGroup.text);
@@ -266,7 +296,7 @@ try {
         "Preserve inline formatting");
       check(styled[j].textRange.characters[8].characterAttributes.size === 12,
         "Preserve inline size");
-      check(styled[j].textRange.characters[0].characterAttributes.size === (j ? 18 : 12),
+      check(styled[j].textRange.characters[0].characterAttributes.size === (j ? 18 : 14),
         "Preserve each frame's base size");
     }
     result = A.replaceDocText("Different sizes", "Still different sizes");

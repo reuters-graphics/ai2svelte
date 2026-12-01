@@ -41,6 +41,10 @@ export interface TextReplacementResult {
   overflowed: number;
 }
 
+// A run at the frame's dominant size is keyed as "base size" rather than by
+// its absolute size (see captureStyle), so copies at different sizes still
+// group together and each keeps its own size when text is replaced. Runs at
+// any other size are compared by absolute size.
 // Only these attributes distinguish inline styles. Anything else (tracking,
 // leading, OpenType features...) is not compared per character, so on
 // replacement it takes the value of the frame's first character. Font goes
@@ -70,6 +74,7 @@ interface ScannedFrame {
   text: string;
   signature: string;
   base: CapturedStyle | null;
+  baseSize: number;
 }
 
 interface StyleEntry {
@@ -155,19 +160,34 @@ function valueKey(name: string, value: unknown): string {
   return String(value);
 }
 
-function captureStyle(attributes: CharacterAttributes): CapturedStyle {
+function readStyleValues(attributes: CharacterAttributes): StyleValues {
   const values: StyleValues = {};
+  for (let i = 0; i < STYLE_ATTRIBUTES.length; i++) {
+    const name = STYLE_ATTRIBUTES[i];
+    try {
+      values[name] = (attributes as unknown as AttributeBag)[name];
+    } catch (error) {
+      values[name] = undefined;
+    }
+  }
+  return values;
+}
+
+function styleFromValues(values: StyleValues, baseSize: number): CapturedStyle {
   const keyParts: string[] = [];
   for (let i = 0; i < STYLE_ATTRIBUTES.length; i++) {
     const name = STYLE_ATTRIBUTES[i];
-    let value: unknown;
-    try {
-      value = (attributes as unknown as AttributeBag)[name];
-    } catch (error) {
-      value = undefined;
+    const value = values[name];
+    if (
+      name === "size" &&
+      typeof value === "number" &&
+      Math.abs(value - baseSize) < 0.001
+    ) {
+      values.sizeIsBase = true;
+      keyParts.push("base");
+    } else {
+      keyParts.push(valueKey(name, value));
     }
-    values[name] = value;
-    keyParts.push(valueKey(name, value));
   }
   return { key: JSON.stringify(keyParts), values };
 }
@@ -175,12 +195,14 @@ function captureStyle(attributes: CharacterAttributes): CapturedStyle {
 function applyStyle(
   attributes: CharacterAttributes,
   style: CapturedStyle,
+  baseSize: number,
   strict = false,
 ) {
   for (let i = 0; i < STYLE_ATTRIBUTES.length; i++) {
     const name = STYLE_ATTRIBUTES[i];
-    const value = style.values[name];
+    let value = style.values[name];
     if (value === undefined) continue;
+    if (name === "size" && style.values.sizeIsBase) value = baseSize;
     // Only write what differs: rewriting an unchanged value isn't a no-op for
     // every attribute (e.g. reassigning a NoColor stroke can add an outline).
     try {
@@ -213,25 +235,60 @@ function toIllustratorText(text: string): string {
   return text.replace(/\r\n|\n/g, "\r");
 }
 
-function readStyleRuns(frame: TextFrame, contents: string): StyleRun[] | null {
+interface FrameStyleRuns {
+  runs: StyleRun[];
+  baseSize: number;
+}
+
+// Reads each character's attributes once; Illustrator calls dominate scan time.
+function readStyleRuns(
+  frame: TextFrame,
+  contents: string,
+): FrameStyleRuns | null {
   const characters = frame.textRange.characters;
   const count = characters.length;
-  const runs: StyleRun[] = [];
+  const texts: string[] = [];
+  const allValues: StyleValues[] = [];
+  const sizeCounts: Record<string, number> = {};
+  // The size covering most characters; ties go to the earliest.
+  let baseSize = 0;
+  let baseSizeCount = 0;
   let joined = "";
   for (let i = 0; i < count; i++) {
     const character = characters[i];
     const text = String(character.contents);
-    const style = captureStyle(character.characterAttributes);
-    const last = runs.length ? runs[runs.length - 1] : null;
-    if (last && last.style.key === style.key) {
-      last.text += text;
-    } else {
-      runs.push({ text, style });
-    }
+    const values = readStyleValues(character.characterAttributes);
+    texts.push(text);
+    allValues.push(values);
     joined += text;
+    const size = values.size;
+    if (typeof size === "number") {
+      const key = "$" + Math.round(size * 1000);
+      sizeCounts[key] = (sizeCounts[key] || 0) + 1;
+      if (sizeCounts[key] > baseSizeCount) {
+        baseSizeCount = sizeCounts[key];
+        baseSize = size;
+      }
+    }
   }
   // Character offsets must line up with contents for replacement to work.
-  return joined === contents ? runs : null;
+  if (joined !== contents) return null;
+
+  const runs: StyleRun[] = [];
+  for (let i = 0; i < count; i++) {
+    const last = runs.length ? runs[runs.length - 1] : null;
+    // A line or paragraph break has no visible style; it joins the run before
+    // it so a stray style on the break can't split otherwise identical copies.
+    const isBreak = texts[i] === "\u0003" || texts[i] === "\r";
+    const style =
+      isBreak && last ? last.style : styleFromValues(allValues[i], baseSize);
+    if (last && last.style.key === style.key) {
+      last.text += texts[i];
+    } else {
+      runs.push({ text: texts[i], style });
+    }
+  }
+  return { runs, baseSize };
 }
 
 function findBaseStyle(runs: StyleRun[]): CapturedStyle {
@@ -252,11 +309,11 @@ function findBaseStyle(runs: StyleRun[]): CapturedStyle {
   return base;
 }
 
-function signatureForRuns(runs: StyleRun[]): string {
+function signatureForRuns(runs: StyleRun[], base?: CapturedStyle): string {
   if (!runs || runs.length === 0) {
     throw new Error("Text with unreadable styles cannot be identified safely.");
   }
-  const base = findBaseStyle(runs);
+  if (!base) base = findBaseStyle(runs);
   const segments: Array<{ text: string; styleKey: string | null }> = [];
   for (let i = 0; i < runs.length; i++) {
     segments.push({
@@ -271,8 +328,9 @@ export function getTextFrameStyleRuns(
   frame: TextFrame,
 ): Array<{ text: string; styleKey: string | null }> {
   const contents = String(frame.contents);
-  const runs = readStyleRuns(frame, contents);
-  if (!runs) return [];
+  const read = readStyleRuns(frame, contents);
+  if (!read) return [];
+  const runs = read.runs;
   const base = findBaseStyle(runs);
   const segments: Array<{ text: string; styleKey: string | null }> = [];
   for (let i = 0; i < runs.length; i++) {
@@ -286,15 +344,15 @@ export function getTextFrameStyleRuns(
 
 export function getTextFrameSemanticSignature(frame: TextFrame): string {
   const contents = String(frame.contents);
-  const runs = readStyleRuns(frame, contents);
-  if (!runs) {
+  const read = readStyleRuns(frame, contents);
+  if (!read) {
     throw new Error(
       'Could not read character styles for "' +
         toPanelText(contents) +
         '". Text with unreadable styles cannot be identified safely.',
     );
   }
-  return signatureForRuns(runs);
+  return signatureForRuns(read.runs);
 }
 
 // Illustrator reports a paragraph return with the preceding character's
@@ -529,6 +587,7 @@ function scanDocument(
   progress?: ScanProgress,
   includeAllText = false,
   doc = app.activeDocument,
+  targetPlainText?: string,
 ): DocScan {
   const docTextFrames = doc.textFrames;
   const total = docTextFrames.length;
@@ -536,12 +595,17 @@ function scanDocument(
   const frames: ScannedFrame[] = [];
   const styles: StyleEntry[] = [];
   const styleIds: Record<string, number> = {};
+  const targetKey =
+    targetPlainText === undefined ? undefined : nearKey(targetPlainText);
 
   for (let i = 0; i < total; i++) {
     if (progress) progress("collect", i, total);
     const frame = docTextFrames[i];
     const contents = String(frame.contents);
     if (contents.length === 0) continue;
+    // Reveal only needs this text group, not other groups' character styles.
+    if (targetKey !== undefined && nearKey(toPanelText(contents)) !== targetKey)
+      continue;
     const artboard = findArtboard(frame, doc.artboards);
     if (artboard < 0) continue;
     candidates.push({
@@ -550,6 +614,7 @@ function scanDocument(
       text: toPanelText(contents),
       signature: "",
       base: null,
+      baseSize: 0,
     });
   }
   if (progress) progress("collect", total, total);
@@ -563,6 +628,7 @@ function scanDocument(
   }
   if (progress) progress("analyze", analyzed, total);
 
+  const scannedRuns: Array<{ scanned: ScannedFrame; runs: StyleRun[] }> = [];
   for (let i = 0; i < candidates.length; i++) {
     const scanned = candidates[i];
     // Skip the slow per-character scan unless the plain text spans artboards.
@@ -572,8 +638,9 @@ function scanDocument(
     const contents = String(frame.contents);
     frames.push(scanned);
 
-    const runs = readStyleRuns(frame, contents);
-    if (!runs || runs.length === 0) {
+    const read = readStyleRuns(frame, contents);
+    const runs = read ? read.runs : null;
+    if (!read || !runs || runs.length === 0) {
       throw new Error(
         'Could not read character styles for "' +
           scanned.text +
@@ -582,8 +649,41 @@ function scanDocument(
     }
     analyzed++;
     if (progress) progress("analyze", analyzed, total);
+    scanned.baseSize = read.baseSize;
+    scannedRuns.push({ scanned, runs });
+  }
 
-    const base = findBaseStyle(runs);
+  // Copies of the same text pick their unmarked "base" style together, so a
+  // length tie or an off-by-a-few-characters copy can't swap which run is
+  // marked and split the group.
+  const bucketStyleLengths: Record<string, Record<string, number>> = {};
+  for (let i = 0; i < scannedRuns.length; i++) {
+    const bucketKey = nearKey(scannedRuns[i].scanned.text);
+    const lengths = bucketStyleLengths[bucketKey] || {};
+    bucketStyleLengths[bucketKey] = lengths;
+    const runs = scannedRuns[i].runs;
+    for (let j = 0; j < runs.length; j++) {
+      const key = "$" + runs[j].style.key;
+      lengths[key] = (lengths[key] || 0) + runs[j].text.length;
+    }
+  }
+
+  for (let i = 0; i < scannedRuns.length; i++) {
+    const scanned = scannedRuns[i].scanned;
+    const runs = scannedRuns[i].runs;
+    const lengths = bucketStyleLengths[nearKey(scanned.text)];
+
+    let base = runs[0].style;
+    let baseLength = -1;
+    for (let j = 0; j < runs.length; j++) {
+      const length = lengths["$" + runs[j].style.key];
+      let better = length > baseLength;
+      if (length === baseLength && runs[j].style.key < base.key) better = true;
+      if (better) {
+        base = runs[j].style;
+        baseLength = length;
+      }
+    }
     scanned.base = base;
     let text = "";
     for (let j = 0; j < runs.length; j++) {
@@ -600,7 +700,7 @@ function scanDocument(
       text += wrapRunText(toPanelText(run.text), styleId);
     }
     scanned.text = text;
-    scanned.signature = signatureForRuns(runs);
+    scanned.signature = signatureForRuns(runs, base);
   }
 
   // Test again after marking style runs: plain-text repetition alone must
@@ -823,7 +923,12 @@ function replaceFrameText(
 
   // Setting contents spreads the first character's style over everything, so
   // reset to the frame's normal style before restoring marked runs.
-  applyStyle(frame.textRange.characterAttributes, scanned.base, strict);
+  applyStyle(
+    frame.textRange.characterAttributes,
+    scanned.base,
+    scanned.baseSize,
+    strict,
+  );
 
   const characters = frame.textRange.characters;
   let offset = 0;
@@ -833,7 +938,12 @@ function replaceFrameText(
     if (styleId !== null) {
       const style = styles[styleId - 1].style;
       for (let j = offset; j < offset + length; j++) {
-        applyStyle(characters[j].characterAttributes, style, strict);
+        applyStyle(
+          characters[j].characterAttributes,
+          style,
+          scanned.baseSize,
+          strict,
+        );
       }
     }
     offset += length;
@@ -1038,7 +1148,12 @@ export function revealStyledText(
   expectedStyles?: ExpectedTextStyle[],
   assertIdentity?: () => void,
 ): boolean {
-  const scan = scanDocument(undefined, includeAllText);
+  const scan = scanDocument(
+    undefined,
+    includeAllText,
+    app.activeDocument,
+    expectedSignature ? plainStyledText(originalText) : undefined,
+  );
   const matches = verifyExpectedGroup(
     scan.frames,
     originalText,
@@ -1058,6 +1173,22 @@ export function revealStyledText(
 
   const bounds = frame.geometricBounds;
   const view = doc.activeView;
+  const viewBounds = view.bounds;
+  const width = Math.max(bounds[2] - bounds[0], 1);
+  const height = Math.max(bounds[1] - bounds[3], 1);
+  // Keep the surrounding artwork visible and never zoom beyond actual size.
+  view.zoom = Math.max(
+    0.0313,
+    Math.min(
+      1,
+      view.zoom *
+        0.5 *
+        Math.min(
+          (viewBounds[2] - viewBounds[0]) / width,
+          (viewBounds[1] - viewBounds[3]) / height,
+        ),
+    ),
+  );
   view.centerPoint = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
   app.redraw();
   return true;

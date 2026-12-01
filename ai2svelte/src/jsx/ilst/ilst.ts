@@ -340,6 +340,31 @@ export const fetchSelectedItems = () => {
   }
 };
 
+// Contents of the text frames currently selected (whole frames or text
+// being edited), so the Text tab can highlight their cards.
+export const fetchSelectedText = () => {
+  if (!app || app.documents.length === 0) return [];
+  const texts: string[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const selection = app.activeDocument.selection as any;
+  if (!selection) return texts;
+  try {
+    if (selection.typename === "TextRange") {
+      const frames = selection.story.textFrames;
+      for (let i = 0; i < frames.length; i++)
+        texts.push(String(frames[i].contents));
+    } else {
+      for (let i = 0; i < selection.length; i++) {
+        if (selection[i].typename === "TextFrame")
+          texts.push(String(selection[i].contents));
+      }
+    }
+  } catch (e) {
+    // selections without text frames are ignored
+  }
+  return texts;
+};
+
 export const exportAsTemplate = () => {
   if (app) {
     return app.executeMenuCommand("saveastemplate");
