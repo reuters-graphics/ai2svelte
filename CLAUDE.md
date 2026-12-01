@@ -168,7 +168,7 @@ next Illustrator save wrote the open-time XMP back over it (fixed in
 ### MCP Server
 
 `src/mcp/` is a stdio MCP server that lets AI clients export the active
-document like the panel's Run button (user docs: `users/17-ai-assistants.mdx`).
+document like the panel's Run button (user docs: `users/91-ai-assistants.mdx`).
 `pnpm build:mcp` bundles it with Vite (`vite.mcp.config.ts`) into
 `.mcp-build/mcp/server.mjs`; `pnpm build`/`zxp`/`zip` run that first and
 `copyAssets` ships it as `<extension>/mcp/server.mjs`, so it always loads the
@@ -185,6 +185,11 @@ PNG24s Illustrator writes (Node has no `createImageBitmap`), and the WebP
 encoder is the panel's own wasm, loaded from `<extension>/webp/`. The one
 behaviour difference: it passes `silent: true`, so the engine skips its modal
 completion alert, which would block the client until someone clicks OK.
+
+Translations (`src/mcp/translations.ts`) go through the Text tab's own jsx
+calls (`fetchDocSelectors` with all text, `fetchTextTranslationDocument`,
+`saveTextTranslations`) and the shared store helpers, so keep them in step
+with the Text tab's save path (message by signature, `<n>` style marks).
 
 `pnpm test:mcp` (local-only, needs Illustrator and `pnpm build`) drives the
 built server over stdio against real Illustrator; unit tests are in

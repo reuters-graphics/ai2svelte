@@ -38,6 +38,12 @@ if (window.cep) {
   shadows = JSON5.parse(shadowsRaw);
 }
 
+// the shadow and animation presets in use: the user's own libraries when they
+// have them, else the bundled ones (the MCP server lists these for assistants)
+export function getStyleLibrary() {
+  return { shadows, animations };
+}
+
 function getShadowAlpha(sh: ShadowCardItem) {
   const shadowAlphaTest = sh.shadow.match(/rgba\(0,\s*0,\s*0,\s*([\d.]+)\)/);
   let alphaValue = 1;

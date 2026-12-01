@@ -6,32 +6,28 @@ sidebar:
   order: 101
 ---
 
-### Unreleased
-
-- Finds earlier SVG and image outputs no longer referenced by the latest Svelte export and offers a checked-by-default review before deleting them. The file history travels in the Illustrator document's XMP metadata. See [Cleaning up export files](../export-cleanup/)
-- Keeps **Cleanup exported files** available after reopening the panel or Illustrator and excludes deleted WebP intermediate PNGs from cleanup history
-
 ### v1.0.10
 
-- Adds a Text tab to batch edit text and manually set translations by configured language. See [Manual text translations](../text-translations/)
-- Adds document-scoped manual translations and temporary Illustrator language previews
-- Adds `lazyMargin`, `lazyRoot`, `check()`, `getLazyTiles()` and `reveal()` controls for images inside clipping containers. See [Lazy image settings](../ai2svelte-settings-reference/#use_lazy_loader)
 - Illustrator 2027 (v31) is now tested and supported
+- Adds a Text tab to batch edit text and manually set translations by configured language. See [Manual text translations](../text-translations/)
+- Adds `image_chunk_width` and `image_chunk_height`, which split very wide or long images into tiles that decode faster. See [Chunked images](../chunked-images/)
+- Turns notes from Illustrator's `Attributes` panel into `data-*` attributes, e.g. `category: road` becomes `data-category="road"`. See [Data attributes](../data-attributes/)
+- Finds old SVG and image exports that are no longer used and lets you review them before deletion. Cleanup history is saved in the Illustrator document and stays available after reopening. See [Cleaning up export files](../export-cleanup/)
+- Saves your file at the start of an export if it has unsaved changes
+- Adds a local debug log and a `Debug Report` button in `Settings` that saves the log and a copy of your file from before the last export, to send with a bug report. Nothing leaves your machine
+- Adds a Changes tab to inspect the changes compared to last run
 - Adds WebP support, via `image_format: webp` or `:webp` tagged layers, and makes it the default for new documents
 - Renames `jpg_quality` to `image_quality`, which now also sets WebP quality
 - Renames `png_transparent` to `image_transparent`, which now also controls WebP background transparency. Saved profiles are migrated automatically; older documents still work
 - Defaults `image_transparent` to `false` and updates the saved default profile once. Named profiles and settings saved in existing documents are unchanged
-- Adds `image_chunk_width` and `image_chunk_height`, which split very wide or long images into tiles that decode faster. See [Chunked images](../chunked-images/)
 - Adds `use_2x_images_if_possible: both`, which exports 1x and 2x images so each screen downloads only the size it needs
 - Adds `artboard_background`, which paints a color behind each artboard. See [Settings reference](../ai2svelte-settings-reference/#artboard_background)
-- Turns notes from Illustrator's `Attributes` panel into `data-*` attributes, e.g. `category: road` becomes `data-category="road"`
-- Adds a local debug log and a `Debug Report` button in `Settings` that saves the log and a copy of your file from before the last export, to send with a bug report. Nothing leaves your machine
-- Saves your file at the start of an export if it has unsaved changes
-- Fixes wildcard exports picking the wrong layers when numbered layers had a tag, e.g. `map1:png`
-- Fixes transform animations (`pulse`, `rotate`, `zoomFade` and others) drifting off-centre in `:svg` layers. Your copies of the presets are updated unless you've edited them
+- Adds `lazyMargin`, `lazyRoot`, `check()`, `getLazyTiles()` and `reveal()` controls for images inside clipping containers. See [Lazy image settings](../ai2svelte-settings-reference/#use_lazy_loader)
+- Adds an experimental MCP server so AI assistants can export the active document, read the styles and selectors, set translations and clean up old exports. Cleanup only deletes files you select in a dialog. See [Using ai2svelte with AI assistants](../ai-assistants/)
 - Fixes `image_alt_text` not reaching screen readers. Images now get `role="img"` and `aria-label`, or are hidden as decorative when it's blank
 - Fixes curly braces (`{` and `}`) in artwork text, alt text and inline SVG text breaking the exported component. They now export literally
-- `:snippet` layer names must be valid JavaScript identifiers, since they become component props. Other `:snippet` layers are skipped with a warning
+- Fixes wildcard exports picking the wrong layers when numbered layers had a tag, e.g. `map1:png`
+- Fixes transform animations (`pulse`, `rotate`, `zoomFade` and others) drifting off-centre in `:svg` layers. Your copies of the presets are updated unless you've edited them
 - IDs and classes built from layer names that contain spaces or punctuation now use `_` in place of those characters
 
 ### v1.0.9

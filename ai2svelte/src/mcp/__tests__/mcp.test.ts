@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import JSON5 from "json5";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // outside CEP lib/cep/node exports empty objects; the MCP build swaps in
 // Node built-ins (vite.mcp.config.ts), so do the same here
@@ -41,7 +41,15 @@ const shadowId = toCamelCase(
   )[0].id as string,
 );
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ai2svelte-mcp-test-"));
+const made: string[] = [];
+const tmp = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai2svelte-mcp-test-"));
+  made.push(dir);
+  return dir;
+};
+afterAll(() => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 beforeEach(() => {
   for (const k of Object.keys(userFiles)) delete userFiles[k];
@@ -354,7 +362,10 @@ describe("exportDocument", () => {
       },
       (arg) => {
         engineArg = arg;
-        fs.writeFileSync(svelte, "<div>no images</div>");
+        fs.writeFileSync(
+          svelte,
+          '<div id="g-box">no images</div><style>#g-box{}</style>',
+        );
         return {
           outputFiles: [svelte],
           errors: [],
@@ -444,7 +455,7 @@ describe("MCP handler", () => {
     });
   });
 
-  it("lists three tools and rejects unknown methods and tools", async () => {
+  it("lists the tools and rejects unknown methods and tools", async () => {
     const handle = handlerWith(async () => ({}));
     const list = (await handle({
       jsonrpc: "2.0",
@@ -457,6 +468,11 @@ describe("MCP handler", () => {
       "ai2svelte_status",
       "ai2svelte_get_settings",
       "ai2svelte_export",
+      "ai2svelte_get_styles",
+      "ai2svelte_get_selector",
+      "ai2svelte_cleanup",
+      "ai2svelte_get_text",
+      "ai2svelte_set_translations",
     ]);
     await expect(
       handle({ jsonrpc: "2.0", id: 1, method: "nope" }),

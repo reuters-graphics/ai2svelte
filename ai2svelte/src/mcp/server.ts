@@ -10,13 +10,21 @@ import readline from "node:readline";
 import {
   exportDocument,
   findEngine,
+  getSelector,
   getSettings,
+  getStyles,
   makeRunner,
   status,
   type ExportOptions,
   type Run,
 } from "./ai2svelte";
 import { version } from "../shared/shared";
+import { cleanupUnused, type Confirm } from "./cleanup";
+import {
+  getText,
+  setTranslations,
+  type TranslationInput,
+} from "./translations";
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -25,12 +33,35 @@ export const INSTRUCTIONS = `ai2svelte exports the active Adobe Illustrator docu
 Preparing a document (use an Illustrator MCP server or the user's own edits):
 - Each artboard is one breakpoint: it shows from its own width up (e.g. artboards 320, 600 and 1024 wide). Override with an artboard tag, e.g. "xl:1200".
 - Text frames become live HTML text. Other artwork becomes an image (image_format setting).
-- Tag a layer by ending its name with a tag: ":svg" (vector SVG), ":png"/":png24"/":webp" (separate raster image), ":div" / ":symbol" (rectangles and circles become divs), ":text"/":htext" (text settable from code), ":snippet" (placeholder filled with a Svelte snippet prop named after the layer).
+- Tag a layer by ending its name with a tag: ":svg" (vector SVG), ":png24"/":webp" (separate raster image; prefer ":png24" to ":png", which is 8-bit and handles transparency poorly), ":div" / ":symbol" (rectangles and circles become divs), ":text"/":htext" (text settable from code), ":snippet" (placeholder filled with a Svelte snippet prop named after the layer).
 - More artboard tags: "name:600,fixed" (fixed width, from 600px), "name:image_only".
-- The document must be saved as .ai. Pass saveAs to save an unsaved document.
+- The document must be saved as .ai. Pass saveAs to save an unsaved document. In a Reuters Graphics project, save it in the project's project-files/ folder (e.g. <project>/project-files/chart.ai). If you don't know the project directory, ask the user for it rather than guessing.
 
-Output paths (html_output_path, image_output_path) are relative to the .ai file. image_source_path is the URL the component loads images from, after its assetsPath prop (default "images/graphics/"); set it to "" to use image_output_path. Text in fonts the user hasn't mapped (Settings > Fonts in the panel) falls back to the page's default font. Settings and styles used for an export are saved into the document, so later exports and the panel reuse them.
-Docs: https://reuters-graphics.github.io/ai2svelte/users/ai2svelte-settings-reference/`;
+Organising layers when you build or rearrange artwork (unless the user says otherwise):
+- Simple flat vector art (bars, lines, axes, gridlines, icons, simple shapes) goes in a layer tagged ":svg", e.g. "chart:svg", so it stays sharp at any size.
+- Leave in an untagged layer (it becomes part of the artboard image): photos, textures, gradients, effects and blend modes, and very complex vector art such as detailed maps with thousands of paths, which would make a large SVG. Use a ":png24" layer only when that art must be its own image (e.g. to animate it).
+- Keep text frames in untagged layers: text inside a tagged layer is baked into that image instead of becoming live HTML text.
+- Afterwards, check the layers (e.g. the Illustrator MCP's GetObjectStructure), and tell the user which tags you used and why.
+
+Output paths are relative to the .ai file. The defaults fit a Reuters Graphics project with the .ai in project-files/: html_output_path "../src/lib/ai2svelte/", image_output_path "../src/statics/images/graphics/", and image_source_path "images/graphics/" (the URL the component loads images from, after its assetsPath prop). Keep them unless the user asks for other paths: a new document gets the user's default profile, which has these paths unless they changed it, so there's no need to pass them. Text in fonts the user hasn't mapped (Settings > Fonts in the panel) falls back to the page's default font. Settings and styles used for an export are saved into the document, so later exports and the panel reuse them.
+
+Styling (custom SCSS, the panel's Styles tab):
+- ai2svelte_get_styles lists the shadow and animation presets (exact, case-sensitive names) and the document's current styles.
+- To style an element, select it in Illustrator (the Illustrator MCP's SelectObjects), then call ai2svelte_get_selector for its CSS selector. Select one object at a time. Don't guess selectors: art inside untagged layers is part of the artboard image and has none.
+- Add styles with ai2svelte_export's addStyles: it merges into the existing styles. styleText replaces all of them, so avoid it unless the user wants that.
+- Shadows are text shadows: "@include shadow-<name>(#hex);" with a hex colour. Animations: "@include animation-<name>();" plus an "animation:" declaration (the preset's "animation" value). Anything else is plain CSS.
+- Export checks the includes before running, and warns about selectors that match nothing in the output.
+
+Cleaning up old files: export lists unusedFiles (images from earlier exports that the new output doesn't use) and never deletes them. ai2svelte_cleanup asks the user, in a dialog on their computer, which of them to delete; nothing is deleted unless they select it, and you can't choose for them. Offer it when unusedFiles isn't empty, say what you're asking, and report what the result says was deleted. Use dryRun to only list them.
+
+Translating text (manual text translations; the panel's Text tab shows the same data):
+1. ai2svelte_get_text lists the document's text, one entry per group of identical frames, with its signature and any translations. Styled runs are marked <n>...</n>, where n is a style from "styles" (font, size).
+2. ai2svelte_set_translations saves translations by signature. Add the language first in the same call (addLanguages, a BCP 47 tag such as "fr" or "pt-BR"). Keep the <n>...</n> marks around the words that carry that style in the translation. Write numbers, units and names as the language does.
+3. Translate every group: in a configured language, text with no translation renders blank. The result's "missing" counts what's left per language.
+4. Export again (ai2svelte_export). The component shows a language through its lang prop, e.g. <Graphic lang="fr" />.
+Machine translations need a fluent reviewer before publishing: say so, and point the user to the Text tab to review them. Don't change the Illustrator text itself for a translation; the source language comes from the document. The document must be saved as .ai first.
+
+Docs: https://reuters-graphics.github.io/ai2svelte/users/ai2svelte-settings-reference/, https://reuters-graphics.github.io/ai2svelte/users/text-translations/`;
 
 const object = (properties: object, required: string[] = []) => ({
   type: "object",
@@ -65,10 +96,15 @@ export const TOOLS = [
           'Settings to change for this export, merged over the saved ones, e.g. {"html_output_path": "out/", "image_format": "png"}. null removes a setting.',
         additionalProperties: true,
       },
+      addStyles: {
+        type: "string",
+        description:
+          "SCSS to add to the document's custom styles (the Styles tab), merged with what's there, e.g. '#g-headline { @include shadow-gouda(#000000); }'. Checked against the presets (see ai2svelte_get_styles) before anything is exported; a rule for an existing selector is merged into it.",
+      },
       styleText: {
         type: "string",
         description:
-          "Replace the document's custom SCSS (the Styles tab), e.g. '#g-box { @include shadow-soft(#000); }'.",
+          "Replaces ALL of the document's custom SCSS. To add styles use addStyles instead; don't pass both.",
       },
       saveAs: {
         type: "string",
@@ -83,6 +119,68 @@ export const TOOLS = [
       timeoutSeconds: {
         type: "number",
         description: "Stop the export after this long (default 600).",
+      },
+    }),
+    annotations: { destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: "ai2svelte_get_styles",
+    description:
+      "The shadow and animation presets you can use in custom styles (with their exact, case-sensitive names and usage), and the active document's current custom SCSS.",
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "ai2svelte_get_selector",
+    description:
+      "The CSS selector the exported element gets for whatever is selected in Illustrator (select it first, e.g. with the Illustrator MCP's SelectObjects). Use it in styles instead of guessing selectors.",
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "ai2svelte_cleanup",
+    description:
+      "Delete image files left over from earlier exports that the latest output no longer uses. The USER is asked, in a dialog on their computer, which of the listed files to delete: nothing is deleted unless they select it, and you can't answer for them. Cancelling or closing the dialog deletes nothing. Use dryRun to only list the files. Never claim files were deleted unless the result says so.",
+    inputSchema: object({
+      dryRun: {
+        type: "boolean",
+        description:
+          "Only list the unused files; don't ask the user or delete anything.",
+      },
+    }),
+    annotations: { destructiveHint: true, idempotentHint: false },
+  },
+  {
+    name: "ai2svelte_get_text",
+    description:
+      "List the active document's text for translation: one entry per group of identical text frames, with its signature, source text (<n>...</n> marks styled runs), translations per language (null if missing), and the missing count per language.",
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "ai2svelte_set_translations",
+    description:
+      "Save manual text translations into the document (as the panel's Text tab does): add languages and set translations by signature from ai2svelte_get_text. Empty text removes a translation. All or nothing: if any entry is invalid, nothing is saved. Returns what's still missing per language. Export again to use them.",
+    inputSchema: object({
+      addLanguages: {
+        type: "array",
+        items: { type: "string" },
+        description: 'BCP 47 tags to add, e.g. ["fr", "pt-BR"].',
+      },
+      translations: {
+        type: "array",
+        items: object(
+          {
+            signature: { type: "string" },
+            language: { type: "string" },
+            text: {
+              type: "string",
+              description:
+                "The translation, keeping the source's <n>...</n> style marks.",
+            },
+          },
+          ["signature", "language", "text"],
+        ),
       },
     }),
     annotations: { destructiveHint: false, idempotentHint: true },
@@ -118,6 +216,8 @@ const text = (value: unknown, isError = false) => ({
 export function createHandler(
   getEngine: () => string,
   getRun?: (engine: string) => Run,
+  // tests pass a stand-in for the confirmation dialog; production never does
+  confirm?: Confirm,
 ) {
   // Illustrator runs one script at a time: queue tool calls
   let queue: Promise<unknown> = Promise.resolve();
@@ -127,17 +227,39 @@ export function createHandler(
     return next;
   };
 
-  async function callTool(name: string, args: ExportOptions = {}) {
+  async function callTool(
+    name: string,
+    args: ExportOptions & TranslationInput & { dryRun?: boolean } = {},
+    signal?: AbortSignal,
+  ) {
     if (!TOOLS.some((t) => t.name === name)) {
       throw new RpcError(-32602, `Unknown tool: ${name}`);
     }
     try {
       const engine = getEngine();
       const run = (getRun ?? makeRunner)(engine);
+      // waits for the user, so it isn't queued as a whole: only its steps that
+      // talk to Illustrator are
+      if (name === "ai2svelte_cleanup") {
+        return text(
+          await cleanupUnused(run, {
+            dryRun: args.dryRun,
+            signal,
+            exclusive: serial,
+            ...(confirm ? { confirm } : {}),
+          }),
+        );
+      }
       return await serial(async () => {
         if (name === "ai2svelte_status") return text(await status(engine, run));
         if (name === "ai2svelte_get_settings")
           return text(await getSettings(run));
+        if (name === "ai2svelte_get_styles") return text(await getStyles(run));
+        if (name === "ai2svelte_get_selector")
+          return text(await getSelector(run));
+        if (name === "ai2svelte_get_text") return text(await getText(run));
+        if (name === "ai2svelte_set_translations")
+          return text(await setTranslations(run, args));
         const result = await exportDocument(
           run,
           args,
@@ -151,7 +273,7 @@ export function createHandler(
     }
   }
 
-  return async function handle(msg: Message) {
+  return async function handle(msg: Message, signal?: AbortSignal) {
     switch (msg.method) {
       case "initialize": {
         const asked = msg.params?.protocolVersion;
@@ -169,7 +291,7 @@ export function createHandler(
       case "tools/list":
         return { tools: TOOLS };
       case "tools/call":
-        return callTool(msg.params?.name, msg.params?.arguments);
+        return callTool(msg.params?.name, msg.params?.arguments, signal);
       default:
         throw new RpcError(-32601, `Method not found: ${msg.method}`);
     }
@@ -179,10 +301,16 @@ export function createHandler(
 export function serve(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
-  handle: (msg: Message) => Promise<unknown> = createHandler(findEngine),
+  handle: (
+    msg: Message,
+    signal?: AbortSignal,
+  ) => Promise<unknown> = createHandler(findEngine),
 ) {
   const send = (msg: object) => output.write(JSON.stringify(msg) + "\n");
   const lines = readline.createInterface({ input });
+  // requests being worked on, so the client can cancel one (e.g. a dialog
+  // waiting for the user): cancelling is always "no"
+  const inflight = new Map<string | number, AbortController>();
   lines.on("line", async (line) => {
     if (!line.trim()) return;
     let msg: Message;
@@ -195,9 +323,20 @@ export function serve(
         error: { code: -32700, message: "Parse error" },
       });
     }
-    if (msg.id === undefined || msg.id === null) return; // notification
+    if (msg.id === undefined || msg.id === null) {
+      if (msg.method === "notifications/cancelled") {
+        inflight.get(msg.params?.requestId)?.abort();
+      }
+      return;
+    }
+    const controller = new AbortController();
+    inflight.set(msg.id, controller);
     try {
-      send({ jsonrpc: "2.0", id: msg.id, result: await handle(msg) });
+      send({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: await handle(msg, controller.signal),
+      });
     } catch (error) {
       send({
         jsonrpc: "2.0",
@@ -207,6 +346,8 @@ export function serve(
           message: error instanceof Error ? error.message : String(error),
         },
       });
+    } finally {
+      inflight.delete(msg.id);
     }
   });
   return lines;

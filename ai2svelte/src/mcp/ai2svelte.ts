@@ -36,6 +36,12 @@ import { ns, version } from "../shared/shared";
 import type { ExportManifest } from "../shared/exportManifest";
 import defaultProfile from "../js/main/Tabs/data/default-profile.json";
 import { readFile, writeFile } from "./userData";
+import {
+  listPresets,
+  mergeStyles,
+  unmatchedSelectors,
+  validateStyles,
+} from "./styles";
 import { decodePng } from "./png";
 
 type Settings = Record<string, unknown>;
@@ -299,7 +305,10 @@ export async function loadWebpEncoder(dir: string): Promise<Encode> {
 
 export type ExportOptions = {
   settings?: Settings;
+  /** Replaces ALL of the document's custom SCSS. */
   styleText?: string;
+  /** SCSS merged into the document's existing styles. */
+  addStyles?: string;
   saveAs?: string;
   persist?: boolean;
   timeoutSeconds?: number;
@@ -317,7 +326,27 @@ export async function exportDocument(
     doc.savedVersion,
     options.settings,
   );
-  const styles = await parseCSS(options.styleText ?? doc.styleText);
+  if (options.styleText !== undefined && options.addStyles !== undefined) {
+    throw new Error(
+      "Pass either addStyles (merged into the existing styles) or styleText (replaces all of them), not both.",
+    );
+  }
+  // what the agent wrote must be sound before anything is exported or saved;
+  // styles already in the document only ever produce warnings
+  const written = options.addStyles ?? options.styleText;
+  if (written !== undefined) {
+    const problems = validateStyles(written);
+    if (problems.length) {
+      throw new Error(
+        `The styles weren't applied and nothing was exported:\n- ${problems.join("\n- ")}`,
+      );
+    }
+  }
+  const styleSource =
+    options.addStyles !== undefined
+      ? mergeStyles(doc.styleText, options.addStyles)
+      : (options.styleText ?? doc.styleText);
+  const styles = await parseCSS(styleSource);
   const css =
     generateAllMixins(styles) + "\n" + (styles.root?.toString() || "");
   const missingStyles = findMissingStyles(styles);
@@ -349,6 +378,20 @@ export async function exportDocument(
   };
 
   const warnings = [...(result?.warnings ?? [])];
+  if (!result?.errors?.length) {
+    const components = (result?.outputFiles ?? [])
+      .filter((f) => /\.svelte$/i.test(f) && fs.existsSync(f))
+      .map((f) => fs.readFileSync(f, "utf8"));
+    const unmatched = unmatchedSelectors(
+      styles.root?.toString() ?? "",
+      components,
+    );
+    if (unmatched.length) {
+      warnings.push(
+        `These style selectors match nothing in the exported component: ${unmatched.join(", ")}. Select the element in Illustrator and call ai2svelte_get_selector for the right one.`,
+      );
+    }
+  }
   if (missingStyles.length) {
     warnings.push(
       `Missing styles in your local library (exported as empty styles): ${missingStyles.join(", ")}`,
@@ -381,7 +424,10 @@ export async function exportDocument(
   }
   const outputFiles = [
     ...new Set([...(result?.outputFiles ?? []), ...images.outputFiles]),
-  ].filter((f) => fs.existsSync(f));
+  ]
+    // "project-files/../src/x" -> "src/x": these go back to the user as is
+    .map((f) => path.resolve(f))
+    .filter((f) => fs.existsSync(f));
 
   // cleanup manifest, as RunButton keeps it: files from earlier exports that
   // the new .svelte no longer references are reported, never deleted
@@ -433,7 +479,66 @@ return ok;`);
     missingFontFamilies,
     unusedFiles,
     settings,
+    // the document's custom SCSS now, when this call changed it
+    ...(written !== undefined
+      ? { styleText: styles.root?.toString() ?? "" }
+      : {}),
   };
+}
+
+/** The shadow and animation presets, and the document's current custom styles. */
+export async function getStyles(run: Run) {
+  const doc = await readDocument(run);
+  return {
+    document: doc.path || doc.name,
+    styleText: doc.styleText,
+    ...listPresets(),
+  };
+}
+
+/**
+ * The CSS selector the exported element gets for whatever is selected in
+ * Illustrator: the panel's own logic (the Styles tab's "detect identifier").
+ */
+export async function getSelector(run: Run): Promise<{
+  selector: string;
+  selected: { name: string; type: string; layer: string }[];
+  note?: string;
+}> {
+  const result = (await run(`
+if (!app.documents.length) throw new Error("No document is open in Illustrator.");
+var sel = app.activeDocument.selection;
+var items = [];
+try {
+  for (var i = 0; i < sel.length; i++) {
+    var layer = "";
+    try { layer = String(sel[i].layer.name); } catch (e) {}
+    items.push({ name: String(sel[i].name), type: String(sel[i].typename), layer: layer });
+  }
+} catch (e) {}
+return { selector: A.fetchSelectedItems() || "", selected: items };`)) as {
+    selector: string;
+    selected: { name: string; type: string; layer: string }[];
+  };
+  if (!result.selected.length) {
+    return {
+      ...result,
+      note: "Nothing is selected in Illustrator. Select the object first (the Illustrator MCP's SelectObjects).",
+    };
+  }
+  if (!result.selector) {
+    return {
+      ...result,
+      note: "No selector for this selection: it isn't an element in the export (e.g. it's art inside an untagged layer, which becomes part of the artboard image). Select a text frame, a whole layer, or an object in a :div/:symbol/:svg layer.",
+    };
+  }
+  if (result.selected.length > 1) {
+    return {
+      ...result,
+      note: "Several objects are selected; the selector is for the first one. Select one object at a time.",
+    };
+  }
+  return result;
 }
 
 export async function getSettings(run: Run) {
