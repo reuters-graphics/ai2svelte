@@ -7,6 +7,11 @@
   } from "../../../public/BoltHostAdapter.js";
   import { ai2svelteInProgress as inProgressStore } from "../stores";
 
+  interface HighlightedPart {
+    text: string;
+    hit: boolean;
+  }
+
   // One panel-lifetime listener, routed to the mounted Text tab (see Styles).
   let selectionRegistered = false;
   let selectionHandler: (() => Promise<void>) | null = null;
@@ -98,11 +103,6 @@
     failed: number;
     firstError: string;
     overflowed?: number;
-  }
-
-  interface HighlightedPart {
-    text: string;
-    hit: boolean;
   }
 
   interface HighlightedSegment {
