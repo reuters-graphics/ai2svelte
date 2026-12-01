@@ -49,9 +49,10 @@ type Settings = Record<string, unknown>;
 export type Run = (body: string, timeoutSeconds?: number) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export const literal = (value: unknown) =>
-  (JSON.stringify(value) ?? "undefined")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  (JSON.stringify(value) ?? "undefined").replace(
+    /[\u007f-\uffff]/g,
+    (char) => "\\u" + ("0000" + char.charCodeAt(0).toString(16)).slice(-4),
+  );
 
 // ---------- finding the engine ----------
 

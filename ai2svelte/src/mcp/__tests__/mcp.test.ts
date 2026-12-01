@@ -105,6 +105,12 @@ describe("literal", () => {
     const value = { s: 'é \u2028 "q" \\' };
     expect(eval("(" + literal(value) + ")")).toEqual(value);
   });
+
+  it("escapes Unicode so ExtendScript reads generated source consistently", () => {
+    const value = "te\u0308st";
+    expect(literal(value)).toBe('"te\\u0308st"');
+    expect(eval("(" + literal(value) + ")")).toBe(value);
+  });
 });
 
 // test encoder: row y uses filter y % 5, so every filter type is decoded

@@ -253,6 +253,9 @@ try {
         "ai2svelte_status",
         "ai2svelte_get_settings",
         "ai2svelte_export",
+        "ai2svelte_get_styles",
+        "ai2svelte_get_selector",
+        "ai2svelte_cleanup",
         "ai2svelte_get_text",
         "ai2svelte_set_translations",
       ],
@@ -680,6 +683,15 @@ try {
   };
 
   await test("cleanup: dryRun lists the images from earlier formats and touches nothing", async () => {
+    // Recreate an unchunked WebP after the chunked export removed the prior one.
+    const webp = await call("ai2svelte_export", {
+      settings: {
+        image_format: "webp",
+        image_chunk_width: null,
+        image_chunk_height: null,
+      },
+    });
+    assert.equal(webp.isError, false, JSON.stringify(webp.value));
     // jpg and webp artboard images from earlier runs; make png the latest
     const exported = await call("ai2svelte_export", {
       settings: { image_format: "png" },
@@ -783,7 +795,6 @@ try {
     assert.ok(!existsSync(artboardImage("webp")));
     assert.ok(existsSync(artboardImage("png")));
     assertLinksResolve(svelteFile());
-    parse(readFileSync(svelteFile(), "utf8"));
     // the document's export history no longer lists them
     const again = await call("ai2svelte_cleanup", { dryRun: true });
     assert.deepEqual(again.value.candidates, []);

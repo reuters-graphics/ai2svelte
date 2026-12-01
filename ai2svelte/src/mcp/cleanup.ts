@@ -80,6 +80,8 @@ export type Confirm = (
 
 const PROMPT =
   "Select the files to delete. Nothing is deleted unless you select it (⌘A or shift-click to select many).";
+const appleScriptString = (value: string) =>
+  `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 /** What `choose from list` printed: the selected lines, or null if cancelled. */
 export function parseChoice(stdout: string): string[] | null {
@@ -99,7 +101,7 @@ export const askOnMac: Confirm = (files, info, signal) =>
       "on run argv",
       "set docName to item 1 of argv",
       "set theFiles to rest of argv",
-      `set theChoice to choose from list theFiles with title "ai2svelte" with prompt ("Delete unused files from earlier exports of " & docName & "?" & return & ${literal(PROMPT)}) OK button name "Delete selected" cancel button name "Keep all" with multiple selections allowed and empty selection allowed`,
+      `set theChoice to choose from list theFiles with title "ai2svelte" with prompt ("Delete unused files from earlier exports of " & docName & "?" & return & ${appleScriptString(PROMPT)}) OK button name "Delete selected" cancel button name "Keep all" with multiple selections allowed and empty selection allowed`,
       'if theChoice is false then return "CANCELLED"',
       "set AppleScript's text item delimiters to linefeed",
       "return theChoice as text",
