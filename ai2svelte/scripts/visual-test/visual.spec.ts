@@ -76,7 +76,7 @@ for (const fixture of fixtures) {
       await expect(content.locator('p[lang="fr"]')).toHaveCount(0);
       await expect(content).toContainText("Layers fixture");
       await page.getByRole("button", { name: "French", exact: true }).click();
-      const baseStyleTranslation = french.first().locator("span");
+      const baseStyleTranslation = french.first().locator("span").first();
       await expect(baseStyleTranslation).toContainText("Carte");
       await expect(baseStyleTranslation).toHaveAttribute("class", /cstyle/);
       const colors = await french.first().evaluate((paragraph) => ({

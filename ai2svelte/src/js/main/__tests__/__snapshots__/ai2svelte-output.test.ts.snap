@@ -3963,7 +3963,7 @@ exports[`ai2svelte generated output (visual-test) > translations matches last-ap
 	const __a2sTranslationSourceLanguage = "en";
 	const __a2sTranslationData = {
 		"fr": {
-			"m1": [{"text":"Carte ","styleKey":null},{"text":"\\u003c/script> & \\u2028\\n","styleKey":"[\\"ArialMT\\",\\"12\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:220,38,38\\",\\"NoColor\\",\\"1\\",\\"false\\"]"}],
+			"m1": [{"text":"Carte ","styleKey":null},{"text":"\\u003c/script> & \\u2028\\n","styleKey":"[\\"ArialMT\\",\\"base\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:30,30,30\\",\\"NoColor\\",\\"1\\",\\"false\\"]"}],
 		},
 		"ar": {
 			"m1": [{"text":"خريطة","styleKey":null}],
@@ -4010,7 +4010,7 @@ exports[`ai2svelte generated output (visual-test) > translations matches last-ap
 		}
 		return lines;
 	}
-	const __a2sTranslationStyles0 = {"__base__":"g-cstyle0","[\\"ArialMT\\",\\"12\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:220,38,38\\",\\"NoColor\\",\\"1\\",\\"false\\"]":""};
+	const __a2sTranslationStyles0 = {"__base__":"g-cstyle0","[\\"ArialMT\\",\\"12\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:220,38,38\\",\\"NoColor\\",\\"1\\",\\"false\\"]":"","[\\"ArialMT\\",\\"base\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:30,30,30\\",\\"NoColor\\",\\"1\\",\\"false\\"]":"g-cstyle0"};
 
 	let processedPath = $derived(
 		assetsPath.replace(new RegExp('/([^/.]+)$'), '/$1/') || '/',
@@ -4753,7 +4753,7 @@ exports[`ai2svelte generated output (visual-test) > translations-stale matches l
 	const __a2sTranslationSourceLanguage = "en";
 	const __a2sTranslationData = {
 		"fr": {
-			"m1": [{"text":"Carte ","styleKey":null},{"text":"\\u003c/script> & \\u2028\\n","styleKey":"[\\"ArialMT\\",\\"12\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:220,38,38\\",\\"NoColor\\",\\"1\\",\\"false\\"]"}],
+			"m1": [{"text":"Carte ","styleKey":null},{"text":"\\u003c/script> & \\u2028\\n","styleKey":"[\\"ArialMT\\",\\"base\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:30,30,30\\",\\"NoColor\\",\\"1\\",\\"false\\"]"}],
 		},
 		"ar": {
 			"m1": [{"text":"خريطة","styleKey":null}],
@@ -4800,7 +4800,7 @@ exports[`ai2svelte generated output (visual-test) > translations-stale matches l
 		}
 		return lines;
 	}
-	const __a2sTranslationStyles0 = {"__base__":"g-cstyle0","[\\"ArialMT\\",\\"12\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:220,38,38\\",\\"NoColor\\",\\"1\\",\\"false\\"]":""};
+	const __a2sTranslationStyles0 = {"__base__":"g-cstyle0","[\\"ArialMT\\",\\"12\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:220,38,38\\",\\"NoColor\\",\\"1\\",\\"false\\"]":"","[\\"ArialMT\\",\\"base\\",\\"FontCapsOption.NORMALCAPS\\",\\"false\\",\\"false\\",\\"rgb:30,30,30\\",\\"NoColor\\",\\"1\\",\\"false\\"]":"g-cstyle0"};
 
 	let processedPath = $derived(
 		assetsPath.replace(new RegExp('/([^/.]+)$'), '/$1/') || '/',

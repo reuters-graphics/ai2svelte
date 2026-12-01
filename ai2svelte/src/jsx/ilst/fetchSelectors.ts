@@ -73,6 +73,7 @@ interface ScannedFrame {
   artboard: number;
   text: string;
   signature: string;
+  matchKey: string;
   base: CapturedStyle | null;
   baseSize: number;
 }
@@ -324,6 +325,17 @@ function signatureForRuns(runs: StyleRun[], base?: CapturedStyle): string {
   return JSON.stringify(segments);
 }
 
+function translationMatchKeyForRuns(runs: StyleRun[]): string {
+  const segments: Array<{ text: string; styleKey: string }> = [];
+  for (let i = 0; i < runs.length; i++) {
+    segments.push({
+      text: runs[i].text.replace(/\r/g, "\n"),
+      styleKey: runs[i].style.key,
+    });
+  }
+  return JSON.stringify(segments);
+}
+
 export function getTextFrameStyleRuns(
   frame: TextFrame,
 ): Array<{ text: string; styleKey: string | null }> {
@@ -353,6 +365,32 @@ export function getTextFrameSemanticSignature(frame: TextFrame): string {
     );
   }
   return signatureForRuns(read.runs);
+}
+
+export function getTextFrameTranslationMatchKey(frame: TextFrame): string {
+  const contents = String(frame.contents);
+  const read = readStyleRuns(frame, contents);
+  if (!read) {
+    throw new Error(
+      'Could not read character styles for "' +
+        toPanelText(contents) +
+        '". Text with unreadable styles cannot be identified safely.',
+    );
+  }
+  return translationMatchKeyForRuns(read.runs);
+}
+
+export function getTextFrameBaseStyleKey(frame: TextFrame): string {
+  const contents = String(frame.contents);
+  const read = readStyleRuns(frame, contents);
+  if (!read) {
+    throw new Error(
+      'Could not read character styles for "' +
+        toPanelText(contents) +
+        '". Text with unreadable styles cannot be identified safely.',
+    );
+  }
+  return findBaseStyle(read.runs).key;
 }
 
 // Illustrator reports a paragraph return with the preceding character's
@@ -613,6 +651,7 @@ function scanDocument(
       artboard,
       text: toPanelText(contents),
       signature: "",
+      matchKey: "",
       base: null,
       baseSize: 0,
     });
@@ -701,6 +740,7 @@ function scanDocument(
     }
     scanned.text = text;
     scanned.signature = signatureForRuns(runs, base);
+    scanned.matchKey = translationMatchKeyForRuns(runs);
   }
 
   // Test again after marking style runs: plain-text repetition alone must
@@ -837,18 +877,23 @@ export function getDocumentFrameGroupSignatures(): Record<string, string> {
 function frameGroupSignatures(scan: DocScan): Record<string, string> {
   const groupSignatures: Record<
     string,
-    { seen: Record<string, boolean>; variants: string[] }
+    {
+      seen: Record<string, boolean>;
+      variants: string[];
+      matchKeys: Record<string, boolean>;
+    }
   > = {};
   for (let i = 0; i < scan.frames.length; i++) {
     const key = nearKey(scan.frames[i].text);
     if (!groupSignatures[key]) {
-      groupSignatures[key] = { seen: {}, variants: [] };
+      groupSignatures[key] = { seen: {}, variants: [], matchKeys: {} };
     }
     const signature = scan.frames[i].signature;
     if (!groupSignatures[key].seen["$" + signature]) {
       groupSignatures[key].seen["$" + signature] = true;
       groupSignatures[key].variants.push(signature);
     }
+    groupSignatures[key].matchKeys["$" + scan.frames[i].matchKey] = true;
   }
 
   const frameToGroup: Record<string, string> = {};
@@ -856,8 +901,15 @@ function frameGroupSignatures(scan: DocScan): Record<string, string> {
     if (!Object.prototype.hasOwnProperty.call(groupSignatures, key)) continue;
     const variants = groupSignatures[key].variants.sort();
     const groupSignature = JSON.stringify(variants);
-    for (let i = 0; i < variants.length; i++) {
-      frameToGroup[variants[i]] = groupSignature;
+    for (const matchKey in groupSignatures[key].matchKeys) {
+      if (
+        Object.prototype.hasOwnProperty.call(
+          groupSignatures[key].matchKeys,
+          matchKey,
+        )
+      ) {
+        frameToGroup[matchKey.slice(1)] = groupSignature;
+      }
     }
   }
   return frameToGroup;

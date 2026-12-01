@@ -37,7 +37,8 @@ import { LAZY_SCRIPT } from "./lazyScript";
 import { createProgressWindow } from "../progressWindow";
 import {
   getDocumentFrameGroupSignatures,
-  getTextFrameSemanticSignature,
+  getTextFrameBaseStyleKey,
+  getTextFrameTranslationMatchKey,
   getTextFrameStyleRuns,
 } from "../fetchSelectors";
 import {
@@ -590,6 +591,22 @@ export function main(settingsArg) {
     return false;
   }
 
+  function translationUsesStyleKey(message, styleKey) {
+    for (var language in message.translations) {
+      if (
+        !Object.prototype.hasOwnProperty.call(message.translations, language) ||
+        language === sourceLanguage
+      ) {
+        continue;
+      }
+      var segments = message.translations[language];
+      for (var i = 0; i < segments.length; i++) {
+        if (segments[i].styleKey === styleKey) return true;
+      }
+    }
+    return false;
+  }
+
   function warnSkippedArtboardTranslations(ab, masks, settings, reason) {
     if (!textTranslationsEnabled) return;
     var frames = getTextFramesByArtboard(ab, masks, settings);
@@ -609,6 +626,7 @@ export function main(settingsArg) {
       for (var styleIndex = 0; styleIndex < styleRuns.length; styleIndex++) {
         styleKeys["$" + (styleRuns[styleIndex].styleKey || "__base__")] = true;
       }
+      styleKeys["$" + getTextFrameBaseStyleKey(frames[i])] = true;
     }
     return styleKeys;
   }
@@ -617,7 +635,7 @@ export function main(settingsArg) {
     if (!textTranslationsEnabled) return null;
     var frameSignature, groupSignature, messages, message;
     try {
-      frameSignature = getTextFrameSemanticSignature(frame);
+      frameSignature = getTextFrameTranslationMatchKey(frame);
     } catch (e) {
       return null;
     }
@@ -2780,6 +2798,20 @@ export function main(settingsArg) {
           translationStyleMap,
         );
         if (translationMessage) {
+          var translationBaseStyleKey = getTextFrameBaseStyleKey(frame);
+          if (
+            translationUsesStyleKey(
+              translationMessage,
+              translationBaseStyleKey,
+            ) &&
+            Object.prototype.hasOwnProperty.call(
+              translationStyleMap,
+              "__base__",
+            )
+          ) {
+            translationStyleMap[translationBaseStyleKey] =
+              translationStyleMap.__base__;
+          }
           usedTranslationMessages[translationMessage.id] = translationMessage;
           var styleMapName = translationStyleMapHasStyles(translationStyleMap)
             ? makeTranslationStyleMapName(translationStyleMap)
