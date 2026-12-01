@@ -45,6 +45,7 @@
   import Toast from "../../Components/Toast.svelte";
   import Input from "../../Components/Input.svelte";
   import SectionTabBar from "../../Components/SectionTabBar.svelte";
+  import SectionTitle from "../../Components/SectionTitle.svelte";
   import PillsContainer from "./PillsContainer.svelte";
   import ExtraConfigs from "./ExtraConfigs.svelte";
   import safeParser from "postcss-safe-parser";
@@ -199,7 +200,14 @@
 <div class="shadow-content" in:fly={{ y: -50, duration: 300 }}>
   <PillsContainer bind:styles={$styles} />
 
-  <Input label="Identifier" type="text" bind:value={stylesState.cssSelector} />
+  <div class="target-card">
+    <SectionTitle title="Target" />
+    <p class="target-description">
+      Shadows and animations apply to elements matching this CSS selector.
+      Select an object in Illustrator to fill it in.
+    </p>
+    <Input label="Selector" type="text" bind:value={stylesState.cssSelector} />
+  </div>
 
   <ExtraConfigs {activeTab} {activeFormat} />
 
@@ -247,10 +255,6 @@
   @use "../../styles/variables.scss" as *;
 
   :global {
-    .option-container:has(#select-Identifier) {
-      margin-bottom: var(--space-xs);
-    }
-
     .showConfigs {
       bottom: 0%;
       opacity: 1;
@@ -269,6 +273,39 @@
     gap: var(--space-m);
   }
 
+  .target-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 100%;
+    padding: var(--space-s);
+    background-color: var(--color-secondary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+
+    :global([data-theme="light"]) & {
+      border-color: transparent;
+      box-shadow: var(--shadow-surface);
+    }
+
+    :global(.section) {
+      align-items: center;
+      padding-top: var(--space-s);
+    }
+
+    :global(hr) {
+      display: none;
+    }
+  }
+
+  .target-description {
+    margin: 0;
+    padding: 0 0.25rem;
+    font-size: var(--font-size-sm);
+    line-height: 1.4;
+    color: var(--color-text-secondary);
+  }
+
   .styles-card {
     display: flex;
     flex-direction: column;
@@ -281,6 +318,7 @@
 
     :global([data-theme="light"]) & {
       border-color: transparent;
+      box-shadow: var(--shadow-surface);
     }
   }
 

@@ -4,16 +4,26 @@
 $accent-primary: #dc4300;
 
 // backgrounds
-// One scale: background < primary (surface) < secondary (raised/hover).
-// One border color. Three text levels. One accent.
+// background = page, primary/secondary = surfaces and cards, control = inputs,
+// hover = hover/active fill inside surfaces and controls; surface-hover (+
+// --shadow-surface-hover) = hover for surfaces sitting on the page, which in
+// light stay white and lift instead of greying into the page.
+// Dark steps lighter as surfaces rise; light uses a grey page with white cards.
+// border = dividers inside surfaces; page-divider = dividers on the page.
+// Three text levels. One accent.
 $dark-theme: (
   background: #050505,
   control: #151515,
   primary: #252525,
   secondary: #292929,
+  hover: #303030,
+  surface-hover: #303030,
   elevated: #383838,
   elevated-hover: #454545,
   border: #333333,
+  page-divider: #333333,
+  control-border: #333333,
+  surface-border: #333333,
   invert: #000000,
 
   accent-primary: #e6e6e6,
@@ -24,19 +34,24 @@ $dark-theme: (
   alert-glow: #ff335540,
   text: #f2f2f2,
   text-secondary: #a3a3a3,
-  text-muted: #6b6b6b,
+  text-muted: #949494,
 
   white: #ffffff,
 );
 
 $light-theme: (
-  background: #ffffff,
-  control: #ffffff,
-  primary: #eeeeee,
-  secondary: #f0f0f0,
+  background: #ebebeb,
+  control: #f2f2f2,
+  primary: #ffffff,
+  secondary: #ffffff,
+  hover: #f0f0f0,
+  surface-hover: #ffffff,
   elevated: #ffffff,
-  elevated-hover: #ececec,
-  border: #ebebeb,
+  elevated-hover: #f0f0f0,
+  border: #e6e6e6,
+  page-divider: #d4d4d4,
+  control-border: transparent,
+  surface-border: transparent,
   invert: #ffffff,
 
   accent-primary: #dc4300,
@@ -48,7 +63,7 @@ $light-theme: (
 
   text: #141414,
   text-secondary: #474747,
-  text-muted: #8f8f8f,
+  text-muted: #666666,
 
   white: #ffffff,
 );
@@ -94,15 +109,22 @@ $color-white: #ffffff;
 
 :root {
   @include generate-theme-vars($dark-theme);
+  --shadow-surface: none;
+  --shadow-surface-hover: none;
   color-scheme: dark;
 }
 
 [data-theme="dark"] {
   @include generate-theme-vars($dark-theme);
+  --shadow-surface: none;
+  --shadow-surface-hover: none;
   color-scheme: dark;
 }
 
+// Light cards lift off the grey page with a soft shadow instead of a border.
 [data-theme="light"] {
   @include generate-theme-vars($light-theme);
+  --shadow-surface: 0 0 0 0.5px #0000000d, 0 1px 3px #00000014;
+  --shadow-surface-hover: 0 0 0 0.5px #0000001a, 0 2px 8px #00000024;
   color-scheme: light;
 }

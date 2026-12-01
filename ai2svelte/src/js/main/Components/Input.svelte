@@ -101,7 +101,7 @@
     transition: 0.2s ease;
     background-color: var(--color-control);
     border: unset;
-    box-shadow: inset 0 0 0 1px var(--color-border);
+    box-shadow: inset 0 0 0 1px var(--color-control-border);
     width: 100%;
   }
 

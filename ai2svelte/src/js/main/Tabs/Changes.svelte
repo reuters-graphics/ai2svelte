@@ -195,6 +195,7 @@
     padding: 1rem;
     background-color: var(--color-primary);
     border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-surface);
     text-align: center;
     text-transform: uppercase;
     letter-spacing: 0.1rem;
@@ -202,7 +203,8 @@
     @include animation-default;
 
     &:hover {
-      background-color: var(--color-secondary);
+      background-color: var(--color-surface-hover);
+      box-shadow: var(--shadow-surface-hover);
     }
   }
 
@@ -217,6 +219,7 @@
 
     :global([data-theme="light"]) & {
       border-color: transparent;
+      box-shadow: var(--shadow-surface);
     }
   }
 
@@ -255,7 +258,7 @@
     padding: var(--space-s);
     color: var(--color-text);
     background-color: var(--color-control);
-    box-shadow: inset 0 0 0 1px var(--color-border);
+    box-shadow: inset 0 0 0 1px var(--color-control-border);
     border-radius: var(--radius-md);
 
     p {

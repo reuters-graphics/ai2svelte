@@ -9,6 +9,7 @@
   "packageManager": "pnpm@12.9.1",
   "scripts": {
     "dev": "vite",
+    "dev:docs": "cross-env VITE_DOCS_PANEL=true vite",
     "watch": "tsc && vite build --watch true",
     "build": "rimraf dist/* && pnpm build:mcp && tsc -p \"tsconfig-build.json\" && vite build --watch false",
     "zxp": "rimraf dist/* && pnpm build:mcp && tsc -p \"tsconfig-build.json\" && cross-env ZXP_PACKAGE=true vite build --watch false",

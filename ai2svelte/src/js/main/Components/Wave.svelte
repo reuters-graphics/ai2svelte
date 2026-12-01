@@ -23,7 +23,7 @@
     controller?.update({
       type: waveType,
       waveStyle: homeStyle,
-      palette: userData.accentColor || "#dc4300",
+      palette: userData.accentColor || "#e6e6e6",
     });
   });
 
@@ -34,7 +34,7 @@
       controller.update({
         type: waveType,
         waveStyle: homeStyle,
-        palette: userData.accentColor || "#dc4300",
+        palette: userData.accentColor || "#e6e6e6",
       });
       controller.play(
         radial

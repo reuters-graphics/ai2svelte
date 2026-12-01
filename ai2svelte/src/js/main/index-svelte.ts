@@ -13,3 +13,12 @@ initDebugLog();
 mount(App, {
   target: document.getElementById("app")!,
 });
+
+if (import.meta.env.DEV) {
+  const screenshot = import("./utils/devScreenshot").then(
+    ({ installDevScreenshot }) => installDevScreenshot(),
+  );
+  import.meta.hot?.dispose(() => {
+    void screenshot.then((dispose) => dispose());
+  });
+}

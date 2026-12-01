@@ -49,6 +49,7 @@
     align-items: center;
     background-color: var(--color-secondary);
     border-radius: var(--space-3xl);
+    box-shadow: var(--shadow-surface);
     gap: var(--space-2xs);
     padding: var(--space-2xs) var(--space-s);
     cursor: pointer;

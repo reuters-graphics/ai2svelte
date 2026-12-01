@@ -55,5 +55,13 @@
     line-height: 50%;
     font-weight: 600;
     letter-spacing: 0.1rem;
+    color: var(--color-text-muted);
+    opacity: 0.5;
+  }
+
+  .title-tabs :global(.radio-button[data-checked="true"]),
+  .title-tabs :global(.radio-button:hover) {
+    color: var(--color-text-muted);
+    opacity: 1;
   }
 </style>

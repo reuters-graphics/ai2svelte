@@ -67,6 +67,7 @@
 
     :global([data-theme="light"]) & {
       border-color: transparent;
+      box-shadow: var(--shadow-surface);
     }
   }
 

@@ -152,6 +152,7 @@
     background-color: var(--color-primary);
     border: unset;
     border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-surface);
     font-size: var(--font-size-s);
     font-weight: 500;
     text-transform: uppercase;
@@ -161,7 +162,8 @@
   }
 
   .cta-button:hover {
-    background-color: var(--color-secondary);
+    background-color: var(--color-surface-hover);
+    box-shadow: var(--shadow-surface-hover);
   }
 
   .cta-button:disabled {

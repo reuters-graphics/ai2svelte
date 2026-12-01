@@ -40,7 +40,7 @@
   });
 
   function resetUI(): void {
-    userData.accentColor = "#dc4300";
+    userData.accentColor = "#e6e6e6";
     userData.theme = "dark";
 
     mount(Toast, {
@@ -207,7 +207,9 @@
 <Dialog
   title="Save profile"
   titleId="save-profile-title"
+  focusFirst
   bind:element={profileNameDialog}
+  oncancel={() => (newProfileName = "")}
 >
   <form
     id="save-profile-form"
@@ -237,8 +239,12 @@
     >
   {/snippet}
   {#snippet actions()}
-    <button class="dialog-button" onclick={() => profileNameDialog?.close()}
-      >Cancel</button
+    <button
+      class="dialog-button"
+      onclick={() => {
+        newProfileName = "";
+        profileNameDialog?.close();
+      }}>Cancel</button
     >
     <button
       class="dialog-button primary"
@@ -389,9 +395,9 @@
       min-width: 0;
       min-height: 2.5rem;
       padding: var(--space-s);
-      border: 1px solid var(--color-border);
+      border: 1px solid var(--color-control-border);
       border-radius: var(--radius-lg);
-      background-color: var(--color-primary);
+      background-color: var(--color-control);
       color: var(--color-text);
       font: inherit;
     }
@@ -435,6 +441,7 @@
       padding: 1rem;
       background-color: var(--color-primary);
       border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-surface);
       text-align: center;
       text-transform: uppercase;
       letter-spacing: 0.1rem;
@@ -447,7 +454,8 @@
     }
 
     button:hover {
-      background-color: var(--color-secondary);
+      background-color: var(--color-surface-hover);
+      box-shadow: var(--shadow-surface-hover);
     }
   }
 </style>

@@ -31,7 +31,7 @@
     },
   }: Props = $props();
 
-  let accentColor: string = $derived(userData.accentColor || "#dc4300");
+  let accentColor: string = $derived(userData.accentColor || "#e6e6e6");
   let theme = $derived(userData.theme || "dark");
 
   const allTabs = ["Home", "Settings", "Styles", "Text", "Changes"];
@@ -279,7 +279,7 @@
                 --cp-border-color="var(--color-border)"
                 --cp-bg-color="var(--color-primary)"
                 --cp-text-color="var(--color-text)"
-                --cp-input-color="var(--color-secondary)"
+                --cp-input-color="var(--color-control)"
               />
             </div>
           </div>
@@ -341,17 +341,13 @@
     justify-content: center;
 
     &.has-active {
-      background-color: var(--color-secondary);
+      background-color: var(--color-hover);
       color: var(--color-text);
     }
   }
 
   .tabs {
     --tabbar-border: var(--color-border);
-  }
-
-  :global([data-theme="light"]) .tabs {
-    --tabbar-border: #d6d6d6;
   }
 
   .overflow-menu {
@@ -437,6 +433,7 @@
     padding: 4px;
     background-color: var(--color-primary);
     border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-surface);
     display: flex;
     flex-direction: row;
     align-items: center;

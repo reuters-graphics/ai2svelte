@@ -19,7 +19,7 @@
     cursor: pointer;
     flex-grow: 1;
     background-color: var(--color-control);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-lg);
     color: var(--color-text);
     font-size: var(--font-size-sm);
@@ -30,6 +30,6 @@
   }
 
   .chip:hover {
-    background-color: var(--color-secondary);
+    background-color: var(--color-hover);
   }
 </style>

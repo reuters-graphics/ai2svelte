@@ -112,7 +112,11 @@
           ? 'calc(4px)'
           : 'calc(-100% - 4px)'}); color: {progress.current < 0.5
           ? 'var(--color-text)'
-          : 'var(--color-invert)'}; opacity: {dragging ? 0 : 0.5};"
+          : 'var(--color-on-accent, var(--color-white))'}; opacity: {dragging
+          ? 0
+          : progress.current < 0.5
+            ? 0.5
+            : 1};"
       >
         {value}
       </p>

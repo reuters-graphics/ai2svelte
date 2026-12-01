@@ -158,7 +158,7 @@
       --cp-border-color="var(--color-border)"
       --cp-bg-color="var(--color-primary)"
       --cp-text-color="var(--color-text)"
-      --cp-input-color="var(--color-secondary)"
+      --cp-input-color="var(--color-control)"
     />
   </div>
   <div
@@ -184,7 +184,7 @@
       --cp-border-color="var(--color-border)"
       --cp-bg-color="var(--color-primary)"
       --cp-text-color="var(--color-text)"
-      --cp-input-color="var(--color-secondary)"
+      --cp-input-color="var(--color-control)"
     />
   </div>
 </div>

@@ -121,7 +121,7 @@
   .selector-track.segmented {
     padding: 4px;
     background-color: var(--color-control);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-lg);
   }
 

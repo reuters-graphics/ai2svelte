@@ -41,6 +41,18 @@ describe("Dropdown", () => {
     }
   });
 
+  it("does not select disabled options", async () => {
+    render(Dropdown, {
+      options,
+      value: "Helvetica",
+      disabledOptions: ["Arial"],
+    });
+    const trigger = screen.getByRole("combobox");
+    await userEvent.click(trigger);
+    await userEvent.click(await screen.findByText("Arial"));
+    expect(trigger).toHaveTextContent("Helvetica");
+  });
+
   it("portals the menu outside its trigger container by default", async () => {
     render(Dropdown, { options, value: "Helvetica" });
     const trigger = screen.getByRole("combobox");
@@ -85,5 +97,25 @@ describe("Dropdown", () => {
     } finally {
       dialog.remove();
     }
+  });
+
+  it("runs the action every time it is picked", async () => {
+    let actions = 0;
+    render(Dropdown, {
+      options,
+      value: "Arial",
+      actionLabel: "Manage",
+      onAction: () => actions++,
+    });
+    const trigger = screen.getByRole("combobox");
+    for (let i = 1; i <= 2; i++) {
+      await userEvent.click(trigger);
+      await userEvent.click(await screen.findByText("Manage"));
+      await waitFor(() => expect(actions).toBe(i));
+      await waitFor(() =>
+        expect(trigger).toHaveAttribute("aria-expanded", "false"),
+      );
+    }
+    expect(trigger).toHaveTextContent("Arial");
   });
 });

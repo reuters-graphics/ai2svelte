@@ -100,6 +100,33 @@
     box-shadow: inset 0 0 0 4px var(--color-accent-primary);
   }
 
+  .focused::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 9px);
+    right: 8px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: var(--color-accent-primary);
+    box-shadow: 0 0 0 2px var(--color-invert);
+    pointer-events: none;
+  }
+
+  .focused::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: calc(50% - 4px);
+    right: 15px;
+    width: 4px;
+    height: 8px;
+    border: solid var(--color-invert);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg) translate(-1px, -1px);
+    pointer-events: none;
+  }
+
   .card-shadow {
     background-repeat: no-repeat;
     background-size: cover;

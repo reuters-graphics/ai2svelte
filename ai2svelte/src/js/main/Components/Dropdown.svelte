@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fly } from "svelte/transition";
   import { Select } from "bits-ui";
+  import type { Snippet } from "svelte";
 
   export interface DropdownProps {
     options?: Array<string>;
@@ -8,9 +9,11 @@
     id?: string;
     ariaLabel?: string;
     disabled?: boolean;
+    disabledOptions?: string[];
     optionLabels?: Record<string, string>;
     onValueChange?: (value: string) => void;
     badge?: string | number;
+    badgeAccessory?: Snippet;
     actionLabel?: string;
     actionDisabled?: boolean;
     onAction?: () => void;
@@ -24,9 +27,11 @@
     id,
     ariaLabel,
     disabled = false,
+    disabledOptions = [],
     optionLabels = {},
     onValueChange,
     badge,
+    badgeAccessory,
     actionLabel,
     actionDisabled = false,
     onAction,
@@ -116,18 +121,22 @@
 <div class="dropdown-container">
   <Select.Root
     type="single"
-    {value}
+    bind:value={
+      () => value,
+      (nextValue) => {
+        // Never store the action value, so picking the action again still
+        // counts as a change and runs it.
+        if (nextValue === ACTION_VALUE) {
+          menuOpen = false;
+          onAction?.();
+          return;
+        }
+        value = nextValue;
+        onValueChange?.(nextValue);
+      }
+    }
     bind:open={menuOpen}
     {disabled}
-    onValueChange={(nextValue) => {
-      if (nextValue === ACTION_VALUE) {
-        menuOpen = false;
-        onAction?.();
-        return;
-      }
-      value = nextValue;
-      onValueChange?.(nextValue);
-    }}
   >
     <!--
       Select.Trigger renders as a button with aria-expanded and aria-haspopup.
@@ -159,6 +168,7 @@
           {#if badge !== undefined}
             <span class="dropdown-badge">{badge}</span>
           {/if}
+          {@render badgeAccessory?.()}
           <p class="chevron" style="rotate:{menuOpen ? '180deg' : '0deg'};">
             ▼
           </p>
@@ -192,7 +202,11 @@
                 </li>
 
                 {#each options as opt (opt)}
-                  <Select.Item value={opt} label={optionLabel(opt)}>
+                  <Select.Item
+                    value={opt}
+                    label={optionLabel(opt)}
+                    disabled={disabledOptions.includes(opt)}
+                  >
                     {#snippet child({ props: itemProps })}
                       <li
                         {...itemProps}
@@ -269,7 +283,7 @@
     width: 1.5rem;
     height: 1.5rem;
     border-radius: 50%;
-    background: var(--color-text-muted);
+    background: var(--color-border);
     color: var(--color-text);
     font-size: var(--font-size-base);
     font-weight: 600;
@@ -354,7 +368,7 @@
     backdrop-filter: blur(4px);
     padding: var(--space-2xs);
     border: 0.5px solid var(--color-text-muted);
-    border-radius: var(--radius-sm);
+    border-radius: calc(var(--radius-sm) + var(--space-2xs) + 0.5px);
     z-index: 3;
     box-shadow:
       0 0 16px rgba(0, 0, 0, 0.2),
@@ -405,6 +419,11 @@
       color: var(--color-text);
       font-weight: 700;
     }
+  }
+
+  .li-item[data-disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .li-selector {

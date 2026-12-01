@@ -57,6 +57,61 @@ hr {
   z-index: 99;
 }
 
+// Text tab: per-language translation progress (HTML tooltip content).
+.language-status-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 12rem;
+
+  .language-status-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-s);
+    padding: var(--space-xs) var(--space-s);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-base);
+  }
+
+  .language-status-ring {
+    flex-shrink: 0;
+    width: 1.125rem;
+    height: 1.125rem;
+
+    circle {
+      fill: none;
+      stroke-width: 3;
+    }
+
+    .track {
+      stroke: currentColor;
+      opacity: 0.25;
+    }
+
+    .fill {
+      stroke: currentColor;
+    }
+  }
+
+  .language-status-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .language-status-value {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .language-status-note {
+    margin: var(--space-2xs) 0 0;
+    padding: var(--space-xs) var(--space-s) var(--space-2xs);
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+    font-size: var(--font-size-sm);
+    opacity: 0.75;
+  }
+}
+
 /* COLOR PICKER */
 .color-picker {
   width: 24px !important;

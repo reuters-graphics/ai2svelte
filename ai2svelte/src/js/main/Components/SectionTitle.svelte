@@ -51,6 +51,6 @@
     user-select: none;
     padding-left: 0.25rem;
     line-height: 50%;
-    opacity: 0.3;
+    color: var(--color-text-muted);
   }
 </style>
