@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     settingsObject,
+    settingsDocumentIdentity,
     stylesString,
     styles,
     ai2svelteInProgress,
@@ -16,6 +17,7 @@
   import { fs, path } from "../../../lib/cep/node";
   import { mount } from "svelte";
   import type { Scripts } from "@esTypes/index";
+  import { isDocumentChangedError } from "../../../../shared/documentSettings";
 
   import { userData } from "../../state.svelte";
   import { saveSettings, tooltipSettings, writeFile } from "../../utils/utils";
@@ -44,7 +46,13 @@
   } from "../../utils/exportManifest";
   import type { ExportManifest } from "../../../../shared/exportManifest";
 
-  let { refreshSettings = () => {}, minimal = false } = $props();
+  let {
+    refreshSettings = () => {},
+    minimal = false,
+  }: {
+    refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
+    minimal?: boolean;
+  } = $props();
   let cleanupDialog = $state<HTMLDialogElement>();
   let cleanupFiles = $state<string[]>([]);
   let selectedCleanupFiles = $state<string[]>([]);
@@ -327,31 +335,62 @@
   // gate, before the shared $ai2svelteInProgress store is set.
   let starting = $state(false);
 
+  async function reloadBlockedExport() {
+    $ai2svelteInProgress = false;
+    $alertObject = {
+      flag: true,
+      message:
+        "The document changed or its settings are still loading. Export was not started. Run again once settings finish loading.",
+    };
+    logEvent("export-blocked", { reason: "document-settings-changed" });
+    await refreshSettings(true);
+  }
+
   async function runAi2Svelte(
     event: MouseEvent & { currentTarget: HTMLButtonElement },
   ) {
     if (
       $ai2svelteInProgress ||
+      $updateInProgress ||
       starting ||
       textPreview.active ||
       textPreview.busy ||
       textPreview.blocked
     )
       return;
+    const expectedSettingsIdentity = $settingsDocumentIdentity;
+    if (window.cep && !expectedSettingsIdentity) {
+      await reloadBlockedExport();
+      return;
+    }
     starting = true;
     try {
-      await runExport(event.currentTarget);
+      await runExport(event.currentTarget, expectedSettingsIdentity);
     } finally {
       starting = false;
       $ai2svelteInProgress = false; // never leave the other button stuck
     }
   }
 
-  async function runExport(source: HTMLButtonElement) {
+  async function runExport(
+    source: HTMLButtonElement,
+    expectedSettingsIdentity: string,
+  ) {
     // let disabled state kick in
     await delay(500);
 
     if (window.cep) {
+      if (
+        $updateInProgress ||
+        $settingsDocumentIdentity !== expectedSettingsIdentity
+      ) {
+        await reloadBlockedExport();
+        return;
+      }
+      const exportSettings = { ...$settingsObject };
+      const exportCSS = $stylesString;
+      const exportStyleText = $styles?.root?.toString();
+      const exportFonts = { ...userData.fontsConfig };
       // Warn once about styles missing from the local library; a second run
       // with the same missing styles exports them as empty styles.
       const missingStyles = findMissingStyles($styles);
@@ -389,10 +428,10 @@
           withSnapshot(async () => {
             const t = Date.now();
             try {
-              const translationDocument = (await evalTS(
-                "fetchTextTranslationDocument",
-              )) as
-                { identity: string; path: string; data: unknown } | undefined;
+              const translationDocument = await evalTS(
+                "fetchExportDocument",
+                expectedSettingsIdentity,
+              );
               if (!translationDocument?.identity || !translationDocument.path) {
                 throw new Error(
                   "Save the active Illustrator document before exporting.",
@@ -431,22 +470,23 @@
                 {
                   settings: {
                     show_completion_dialog_box: true,
-                    ...$settingsObject,
+                    ...exportSettings,
                   },
                   code: {
-                    css: $stylesString,
-                    fontsConfig: userData.fontsConfig,
+                    css: exportCSS,
+                    fontsConfig: exportFonts,
                   },
                   deferCompletion: true,
                   textTranslations,
                 },
                 translationDocument.identity,
+                expectedSettingsIdentity,
               );
               return { result, document, manifest };
             } finally {
               engineMs = Date.now() - t;
             }
-          }),
+          }, expectedSettingsIdentity),
         );
         result = exportContext.result;
         exportDocument = exportContext.document;
@@ -552,6 +592,11 @@
           });
         }
       } catch (error) {
+        if (isDocumentChangedError(error)) {
+          console.warn("[ai2svelte] blocked stale-document export:", error);
+          await reloadBlockedExport();
+          return;
+        }
         const doc = lastSnapshot();
         logEvent("export-result", {
           summary: {
@@ -585,11 +630,12 @@
 
       const ok = !!result && !result.errors?.length;
       const saved = await saveSettings(
-        $settingsObject,
+        exportSettings,
         {
-          styleText: $styles?.root?.toString(),
+          styleText: exportStyleText,
         },
         version,
+        expectedSettingsIdentity,
       );
       if (!saved) {
         mount(Toast, {
@@ -626,7 +672,7 @@
 
       // fetch updated settings
       // and update the UI
-      await refreshSettings();
+      await refreshSettings(!saved);
 
       if (unusedFiles.length && exportDocument) {
         openCleanupDialog(unusedFiles, exportDocument, "unused");

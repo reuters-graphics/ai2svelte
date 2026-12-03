@@ -89,6 +89,7 @@ export const lastPreviewObject: Writable<PreviewObject> = writable({
 });
 
 export const docName: Writable<string> = writable("");
+export const settingsDocumentIdentity = writable("");
 
 // Commits an async-parsed styles result to the `styles` store, but only if the
 // active document hasn't changed while the parse was in flight. Without this,
@@ -96,28 +97,33 @@ export const docName: Writable<string> = writable("");
 // styles if the user switches documents before the parse promise resolves.
 export async function commitStyles(pending: Promise<Result<Root> | undefined>) {
   const docAtStart = get(docName);
+  const identityAtStart = get(settingsDocumentIdentity);
+  const loadingAtStart = get(updateInProgress);
   const result = await pending;
   if (result === undefined) return;
-  if (get(docName) === docAtStart) {
+  if (
+    !loadingAtStart &&
+    !get(updateInProgress) &&
+    get(docName) === docAtStart &&
+    get(settingsDocumentIdentity) === identityAtStart
+  ) {
     styles.set(result);
   }
 }
 
-// Per-document cache keyed by document name.
+// Per-document cache keyed by open-document session, including unsaved documents.
 // Allows restoring the correct settings/styles when the user switches AI documents.
 export const cacheObj: Record<
   string,
   { settingsObject: SettingsObject; styles: Result<Root> | undefined }
 > = {};
 
-export const cache = derived([settingsObject, styles], () => {
-  const docStore = get(docName);
+export const cache = derived([settingsObject, styles, updateInProgress], () => {
+  if (get(updateInProgress)) return cacheObj;
+  const docStore = get(settingsDocumentIdentity);
   if (docStore === "") return cacheObj;
   const so = get(settingsObject);
-  // Don't poison the cache with an empty settingsObject. During startup this
-  // derived runs after docName is set but before fetchSettings() populates the
-  // store; caching {} here would make the next handleCache() restore empty
-  // settings and skip the fetch entirely.
+  // An empty startup state must never count as a cached document draft.
   if (Object.keys(so).length === 0) return cacheObj;
   cacheObj[docStore] = {
     settingsObject: so,

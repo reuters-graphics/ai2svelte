@@ -15,18 +15,20 @@ vi.mock("../../../public/BoltHostAdapter.js", () => ({
 vi.mock("../precheck/precheck.js", () => ({
   precheck: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("../utils/utils", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../utils/utils")>()),
-  fetchSettings: vi.fn().mockResolvedValue(undefined),
-  fetchSavedSettings: vi.fn().mockResolvedValue(undefined),
-  saveSettings: vi.fn().mockResolvedValue(true),
-  readFile: vi.fn(),
-  writeFile: vi.fn(),
-  loadUserPreferences: vi.fn(() => {
-    userPreferences.loaded = true;
-    return true;
-  }),
-}));
+vi.mock("../utils/utils", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../utils/utils")>();
+  return {
+    ...original,
+    fetchSettings: vi.fn(original.fetchSettings),
+    saveSettings: vi.fn().mockResolvedValue(true),
+    readFile: vi.fn(),
+    writeFile: vi.fn(),
+    loadUserPreferences: vi.fn(() => {
+      userPreferences.loaded = true;
+      return true;
+    }),
+  };
+});
 
 const inactive = {
   active: false,
@@ -62,6 +64,17 @@ describe("root preview lifecycle", () => {
       if (name === "beginTextPreview") return active;
       if (name === "endTextPreview") return inactive;
       if (name === "getDocumentName") return "source.ai";
+      if (name === "fetchDocumentSettings")
+        return {
+          identity: "source",
+          name: "source.ai",
+          openIdentities: ["source"],
+          settings: { image_format: "png" },
+          css: {},
+          version: {},
+          lastSaved: {},
+        };
+      if (name === "getSettingsDocumentIdentity") return "source";
       if (name === "getActiveDocumentsNames") return ["source.ai"];
       if (name === "getActiveDocumentIdentity") return active.sourceIdentity;
       if (name === "fetchDocSelectors")

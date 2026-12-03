@@ -13,6 +13,20 @@ export function isDocumentOpen(doc: Document): boolean {
   return false;
 }
 
+export function documentSessionIdentity(doc = app.activeDocument): string {
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    if (!isDocumentOpen(sessions[i].document)) sessions.splice(i, 1);
+  }
+  for (let i = 0; i < sessions.length; i++) {
+    if (sessions[i].document === doc) {
+      return "session-" + sessions[i].token;
+    }
+  }
+  const token = nextToken++;
+  sessions.push({ document: doc, token });
+  return "session-" + token;
+}
+
 export function documentIdentity(doc?: Document): string {
   try {
     if (doc === undefined) doc = app.activeDocument;
@@ -20,17 +34,7 @@ export function documentIdentity(doc?: Document): string {
     if (!String(doc.path)) return "";
     const path = String(doc.fullName.fsName);
     if (!path) return "";
-    for (let i = sessions.length - 1; i >= 0; i--) {
-      if (!isDocumentOpen(sessions[i].document)) sessions.splice(i, 1);
-    }
-    for (let i = 0; i < sessions.length; i++) {
-      if (sessions[i].document === doc) {
-        return path + "#session-" + sessions[i].token;
-      }
-    }
-    const token = nextToken++;
-    sessions.push({ document: doc, token });
-    return path + "#session-" + token;
+    return path + "#" + documentSessionIdentity(doc);
   } catch (error) {
     return "";
   }

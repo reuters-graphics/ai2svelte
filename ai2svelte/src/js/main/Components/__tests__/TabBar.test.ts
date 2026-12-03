@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import TabBar from "../TabBar.svelte";
+import { settingsDocumentIdentity, updateInProgress } from "../../stores";
 
 describe("TabBar", () => {
   it("renders all five tab buttons without requiring a shortcut", () => {
@@ -54,5 +55,21 @@ describe("TabBar", () => {
     const settingsTab = screen.getByRole("tab", { name: "Settings" });
     await userEvent.click(settingsTab);
     expect(settingsTab).toHaveAttribute("data-state", "active");
+  });
+
+  it("forwards draft-preserving recovery from the compact Run button", async () => {
+    vi.stubGlobal("cep", {});
+    settingsDocumentIdentity.set("");
+    updateInProgress.set(false);
+    const refreshSettings = vi.fn();
+    try {
+      render(TabBar, { activeLabel: "SETTINGS", refreshSettings });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Run AI2SVELTE" }),
+      );
+      expect(refreshSettings).toHaveBeenCalledWith(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

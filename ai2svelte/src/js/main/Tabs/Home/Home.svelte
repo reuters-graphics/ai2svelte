@@ -2,7 +2,14 @@
   const DOCS_URL =
     "https://reuters-graphics.github.io/ai2svelte/users/whats-new/";
   import { mount } from "svelte";
-  import { settingsObject, styles } from "../../stores";
+  import {
+    settingsObject,
+    styles,
+    settingsDocumentIdentity,
+    updateInProgress,
+    ai2svelteInProgress,
+  } from "../../stores";
+  import { isDocumentChangedError } from "../../../../shared/documentSettings";
   import { evalTS, openLinkInBrowser } from "../../../lib/utils/bolt";
   import { saveSettings, tooltipSettings } from "../../utils/utils";
   import { checkForUpdate } from "../../utils/updateCheck";
@@ -18,7 +25,11 @@
   import AiAssistantDialog from "./AiAssistantDialog.svelte";
   import { fly } from "svelte/transition";
 
-  let { refreshSettings = () => {} } = $props();
+  let {
+    refreshSettings = () => {},
+  }: {
+    refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
+  } = $props();
   let aiDialog: AiAssistantDialog | undefined = $state();
 
   $effect(() => {
@@ -47,12 +58,16 @@
 
     <button
       class="cta-button"
+      disabled={$updateInProgress || $ai2svelteInProgress}
       onclick={async () => {
         if (window.cep) {
+          if ($updateInProgress || $ai2svelteInProgress) return;
+          const expectedIdentity = $settingsDocumentIdentity;
           const saved = await saveSettings(
             $settingsObject,
             { styleText: $styles?.root?.toString() },
             version,
+            expectedIdentity,
           );
           if (!saved) {
             mount(Toast, {
@@ -62,9 +77,11 @@
                 duration: 4000,
               },
             });
+            await refreshSettings(true);
+            return;
           }
           try {
-            await evalTS("exportAsTemplate");
+            await evalTS("exportAsTemplate", expectedIdentity);
           } catch (error) {
             console.error("[ai2svelte] exportAsTemplate failed:", error);
             mount(Toast, {
@@ -74,6 +91,7 @@
                 duration: 4000,
               },
             });
+            if (isDocumentChangedError(error)) await refreshSettings(true);
           }
         }
       }}

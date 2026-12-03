@@ -147,6 +147,24 @@ describe("debugLog", () => {
     expect(realFs.readdirSync(dir).sort()).toEqual([otherDoc, latest]);
   });
 
+  it("does not continue export when the snapshot rejects a different document", async () => {
+    const { withSnapshot, evalTS } = await freshModule();
+    const error = {
+      name: "DocumentChangedError",
+      message: "The active document changed",
+    };
+    evalTS.mockRejectedValueOnce(error);
+    const run = vi.fn();
+
+    await expect(withSnapshot(run, "session-1")).rejects.toBe(error);
+    expect(evalTS).toHaveBeenCalledWith(
+      "saveAndSnapshotDocument",
+      expect.any(String),
+      "session-1",
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("withSnapshot keeps the newest 5 sessions per file with a snapshot, plus 5 with none", async () => {
     const { withSnapshot, debugDir, evalTS } = await freshModule();
     const sdir = realPath.join(debugDir(), "sessions");

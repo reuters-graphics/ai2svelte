@@ -12,7 +12,6 @@
   import { tooltipSettings, writeFile } from "../utils/utils";
   import { accentFillVars } from "../utils/accentContrast";
   import { forcePreview } from "../stores";
-  import { fetchSettings } from "../utils/utils";
 
   // COMPONENTS
   import ThemeSwitcher from "./ThemeSwitcher.svelte";
@@ -22,6 +21,7 @@
   interface Props {
     activeLabel: string;
     onChange?: (value: string) => void;
+    refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
   }
 
   let {
@@ -29,6 +29,7 @@
     onChange = (value: string) => {
       activeLabel = value;
     },
+    refreshSettings = () => {},
   }: Props = $props();
 
   let accentColor: string = $derived(userData.accentColor || "#e6e6e6");
@@ -292,7 +293,7 @@
             onoutrostart={() => (sliding = true)}
             onoutroend={() => (sliding = false)}
           >
-            <RunButton minimal refreshSettings={fetchSettings} />
+            <RunButton minimal {refreshSettings} />
             {#if activeLabel == "PREVIEW"}
               <Button
                 minimal

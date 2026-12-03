@@ -54,6 +54,17 @@ describe("saved user preferences on reload", () => {
     evalTS.mockImplementation(async (name: string) => {
       if (name === "getTextPreviewStatus") return { active: false };
       if (name === "getDocumentName") return "map.ai";
+      if (name === "fetchDocumentSettings")
+        return {
+          identity: "map",
+          name: "map.ai",
+          openIdentities: ["map"],
+          settings: {},
+          css: {},
+          version: {},
+          lastSaved: {},
+        };
+      if (name === "getSettingsDocumentIdentity") return "map";
       if (name === "getActiveDocumentsNames") return ["map.ai"];
       if (name === "getVariable") return {};
       if (name === "fetchExportManifestDocument") return undefined;
