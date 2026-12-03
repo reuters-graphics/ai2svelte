@@ -58,8 +58,7 @@ describe("exportDocument against the real native exports (fake Adobe)", () => {
   let ilst: unknown;
   let run: ReturnType<typeof nativeRun>;
   const app = () =>
-    (globalThis as any).app as {
-      // eslint-disable-line @typescript-eslint/no-explicit-any
+    (globalThis as unknown as { app: unknown }).app as {
       documents: AppDoc[];
       activeDocument: AppDoc;
     };

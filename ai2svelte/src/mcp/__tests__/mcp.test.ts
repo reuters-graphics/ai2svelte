@@ -2,7 +2,6 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import JSON5 from "json5";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // outside CEP lib/cep/node exports empty objects; the MCP build swaps in
@@ -27,17 +26,6 @@ import {
 import { decodePng } from "../png";
 import { processRasterJobs } from "../../js/main/utils/rasterJobs";
 import { createHandler, INSTRUCTIONS, serve } from "../server";
-import { toCamelCase } from "../../js/main/utils/cssUtils";
-
-// as the Shadows tab writes it (x.dataName)
-const shadowId = toCamelCase(
-  JSON5.parse(
-    fs.readFileSync(
-      path.resolve(__dirname, "../../js/main/Tabs/data/shadows.json"),
-      "utf8",
-    ),
-  )[0].id as string,
-);
 
 const made: string[] = [];
 const tmp = () => {

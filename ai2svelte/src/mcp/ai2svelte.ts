@@ -318,7 +318,8 @@ function validateSnapshot(raw: unknown): DocumentState {
   ) {
     fail("saved version");
   }
-  const { css: _css, ...rest } = doc;
+  const rest: Partial<typeof doc> = { ...doc };
+  delete rest.css;
   return {
     ...(rest as Omit<DocumentState, "styleText">),
     styleText: (cssFields.styleText as string | undefined) ?? "",

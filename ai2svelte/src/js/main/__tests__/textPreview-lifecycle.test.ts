@@ -4,8 +4,16 @@ import userEvent from "@testing-library/user-event";
 import Main from "../main.svelte";
 import { csi, evalTS } from "../../__mocks__/bolt";
 import { textPreview } from "../utils/textPreview.svelte";
-import { fetchSettings, saveSettings } from "../utils/utils";
-import { cacheObj, docName, settingsObject } from "../stores";
+import { fetchSettings, saveSettings, writeFile } from "../utils/utils";
+import { get } from "svelte/store";
+import {
+  cacheObj,
+  docName,
+  recordStyleDraft,
+  settingsDocumentIdentity,
+  settingsObject,
+  styleDrafts,
+} from "../stores";
 import { userPreferences } from "../state.svelte";
 
 vi.mock("../../../public/BoltHostAdapter.js", () => ({
@@ -174,6 +182,27 @@ describe("root preview lifecycle", () => {
     ).toBeInTheDocument();
     result.unmount();
     expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("unmounting the root with unsaved settings and CSS writes no metadata", async () => {
+    const result = render(Main);
+    await waitFor(() => expect(fetchSettings).toHaveBeenCalled());
+    await waitFor(() => expect(get(settingsDocumentIdentity)).toBe("source"));
+    settingsObject.set({ image_format: "unsaved-draft" });
+    recordStyleDraft("source", ".draft { color: red; }");
+    const writesBefore = vi.mocked(writeFile).mock.calls.length;
+    result.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(
+      evalTS.mock.calls.filter(([name]) =>
+        ["setSettingsTransaction", "setVariable", "resetSettings"].includes(
+          String(name),
+        ),
+      ),
+    ).toEqual([]);
+    expect(vi.mocked(writeFile)).toHaveBeenCalledTimes(writesBefore);
+    expect(styleDrafts.source?.text ?? "").toContain(".draft");
   });
 
   it("waits for preview cleanup before committing a tab change", async () => {

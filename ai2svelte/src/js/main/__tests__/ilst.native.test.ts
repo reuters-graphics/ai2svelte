@@ -55,8 +55,7 @@ describe("native document identity, consent and transaction guards (fake Adobe)"
   let docA: Doc;
   let docB: Doc;
   const app = () =>
-    (globalThis as any).app as {
-      // eslint-disable-line @typescript-eslint/no-explicit-any
+    (globalThis as unknown as { app: unknown }).app as {
       documents: Doc[];
       activeDocument: Doc;
     };

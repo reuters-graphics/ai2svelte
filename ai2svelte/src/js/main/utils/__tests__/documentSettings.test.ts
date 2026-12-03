@@ -21,7 +21,20 @@ import {
   styleDrafts,
   updateInProgress,
 } from "../../stores";
-import { createDocumentSettingsLoader } from "../documentSettings";
+import {
+  clearStyleDraft,
+  commitStyles,
+  flushStyleDraft,
+  latestStyleRoot,
+  latestStyleText,
+  recordStyleDraft,
+  styleText,
+} from "../../stores";
+import { stringToStyles } from "../../Tabs/Styles/utils";
+import {
+  createDocumentSettingsLoader,
+  reconcileWrite,
+} from "../documentSettings";
 import { refreshExportCleanup } from "../exportCleanup";
 
 vi.mock("../exportCleanup", () => ({
@@ -406,5 +419,201 @@ describe("document settings switching", () => {
     expect(get(settingsObject)).toEqual({ image_format: "webp" });
     expect(get(settingsConflictBlocked)).toBe(true);
     expect(get(alertObject).message).toContain("refresh canceled");
+  });
+  describe("style revisions", () => {
+    const parsed = (css: string) => stringToStyles(css);
+
+    it("never reuses a revision after a newer one committed and was deleted", async () => {
+      settingsDocumentIdentity.set("a");
+      const oldEdit = deferred<Awaited<ReturnType<typeof stringToStyles>>>();
+      const r1 = recordStyleDraft("a", ".one { color: red; }");
+      const first = commitStyles(oldEdit.promise, "a", r1);
+      const r2 = recordStyleDraft("a", ".two { color: red; }");
+      await commitStyles(parsed(".two { color: red; }"), "a", r2);
+      expect(styleDrafts.a).toBeUndefined();
+      const r3 = recordStyleDraft("a", ".three { color: red; }");
+      expect(r3).toBeGreaterThan(r2);
+      oldEdit.resolve(await parsed(".one { color: red; }"));
+      await first;
+      expect(styleText(get(styles))).toContain(".two ");
+      expect(styleDrafts.a?.text).toBe(".three { color: red; }");
+      await flushStyleDraft("a");
+      expect(styleText(get(styles))).toContain(".three ");
+    });
+
+    it("drops out-of-order results from the same document", async () => {
+      settingsDocumentIdentity.set("a");
+      const slow = deferred<Awaited<ReturnType<typeof stringToStyles>>>();
+      const r1 = recordStyleDraft("a", ".slow { color: red; }");
+      const p1 = commitStyles(slow.promise, "a", r1);
+      const r2 = recordStyleDraft("a", ".fast { color: red; }");
+      await commitStyles(parsed(".fast { color: red; }"), "a", r2);
+      slow.resolve(await parsed(".slow { color: red; }"));
+      await p1;
+      expect(styleText(get(styles))).toContain(".fast ");
+    });
+
+    it("rejects a result parsed for A after switching A -> B -> A", async () => {
+      settingsDocumentIdentity.set("a");
+      const slow = deferred<Awaited<ReturnType<typeof stringToStyles>>>();
+      const r1 = recordStyleDraft("a", ".stale { color: red; }");
+      const p1 = commitStyles(slow.promise, "a", r1);
+      settingsDocumentIdentity.set("b");
+      const rb = recordStyleDraft("b", ".b { color: red; }");
+      await commitStyles(parsed(".b { color: red; }"), "b", rb);
+      settingsDocumentIdentity.set("a");
+      const r2 = recordStyleDraft("a", ".newer { color: red; }");
+      slow.resolve(await parsed(".stale { color: red; }"));
+      await p1;
+      expect(styleText(get(styles))).not.toContain(".stale ");
+      expect(styleDrafts.a.revision).toBe(r2);
+    });
+
+    it("builds UI edits from the newest owned pending draft", () => {
+      settingsDocumentIdentity.set("a");
+      recordStyleDraft("a", ".pending { color: red; }");
+      expect(latestStyleText("a")).toBe(".pending { color: red; }");
+      expect(latestStyleRoot("a")?.toString()).toContain(".pending");
+      recordStyleDraft("a", ".broken {");
+      expect(latestStyleRoot("a")).toBeUndefined();
+      clearStyleDraft("a");
+      expect(latestStyleText("a")).toBe(styleText(get(styles)));
+    });
+
+    it("marks a clean cache dirty as soon as a pending edit exists", async () => {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+      await loader.load();
+      expect(cacheObj.a.dirty).toBe(false);
+      recordStyleDraft("a", ".typing{}");
+      expect(cacheObj.a.dirty).toBe(true);
+      clearStyleDraft("a");
+      expect(cacheObj.a.dirty).toBe(false);
+    });
+  });
+
+  describe("conflict dialog lifecycle and written metadata", () => {
+    beforeEach(() => {
+      HTMLDialogElement.prototype.showModal ||= function () {
+        this.setAttribute("open", "");
+      };
+      HTMLDialogElement.prototype.close ||= function () {
+        this.removeAttribute("open");
+      };
+    });
+
+    async function openConflict() {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+      await loader.load();
+      settingsObject.set({ image_format: "draft" });
+      active = "b";
+      fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+      await loader.load();
+      active = "a";
+      fetchSnapshot.mockResolvedValueOnce({
+        ...snapshot("a"),
+        settings: { image_format: "external" },
+        revision: "externally-changed",
+      });
+      const pending = loader.load(undefined, true);
+      const dialog = await screen.findByRole("dialog");
+      return { loader, pending, dialog };
+    }
+
+    it("settles as Cancel on Esc and allows a deliberate reload afterwards", async () => {
+      const { loader, pending, dialog } = await openConflict();
+      dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+      await pending;
+      expect(get(settingsConflictBlocked)).toBe(true);
+      expect(get(updateInProgress)).toBe(false);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      fetchSnapshot.mockResolvedValueOnce({
+        ...snapshot("a"),
+        settings: { image_format: "external" },
+        revision: "externally-changed",
+      });
+      const again = loader.load(undefined, true);
+      await screen.findByRole("dialog");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Use saved settings" }),
+      );
+      await again;
+      expect(get(settingsConflictBlocked)).toBe(false);
+      expect(get(settingsObject)).toEqual({ image_format: "external" });
+    });
+
+    it("removes the modal and commits nothing when a newer load supersedes it", async () => {
+      const { loader, pending } = await openConflict();
+      active = "b";
+      fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+      await loader.load();
+      await pending;
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(get(settingsDocumentIdentity)).toBe("b");
+      expect(get(settingsObject)).toEqual({ image_format: "webp" });
+      expect(cacheObj.a.settingsObject).toEqual({ image_format: "draft" });
+    });
+
+    it("reconciles a commit for A without disturbing active B or B's draft", async () => {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+      await loader.load();
+      active = "b";
+      fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+      await loader.load();
+      settingsObject.set({ image_format: "b-draft" });
+      expect(
+        await reconcileWrite({
+          identity: "a",
+          revision: "rev-new",
+          settings: { image_format: "sent" },
+          styleText: ".sent{}",
+        }),
+      ).toBe(true);
+      expect(get(settingsDocumentIdentity)).toBe("b");
+      expect(get(settingsObject)).toEqual({ image_format: "b-draft" });
+      expect(cacheObj.a.baselineRevision).toBe("rev-new");
+      expect(cacheObj.a.baselineSettings).toEqual({ image_format: "sent" });
+    });
+
+    it("keeps a newer A edit made during the export as an unsaved draft", async () => {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+      await loader.load();
+      settingsObject.set({ image_format: "newer-edit" });
+      await reconcileWrite({
+        identity: "a",
+        revision: "rev-new",
+        settings: { image_format: "sent" },
+        styleText: styleText(get(styles)),
+      });
+      expect(get(settingsObject)).toEqual({ image_format: "newer-edit" });
+      expect(cacheObj.a.dirty).toBe(true);
+      expect(get(documentSettingsRevision)).toBe("rev-new");
+    });
+
+    it("reset reconciliation replaces settings but keeps CSS and its draft", async () => {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+      await loader.load();
+      recordStyleDraft("a", ".unsaved{}");
+      const css = styleText(get(styles));
+      await reconcileWrite({
+        identity: "a",
+        revision: "rev-reset",
+        settings: { image_format: "default" },
+        savedSettings: { image_format: "default" },
+        replaceCurrent: true,
+      });
+      expect(get(settingsObject)).toEqual({ image_format: "default" });
+      expect(styleText(get(styles))).toBe(css);
+      expect(styleDrafts.a.text).toBe(".unsaved{}");
+    });
+
+    it("cannot reconcile a write without a committed revision", async () => {
+      expect(await reconcileWrite({ identity: "a" })).toBe(false);
+    });
   });
 });

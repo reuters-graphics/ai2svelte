@@ -105,4 +105,16 @@ describe("CMTextArea", () => {
     expect(redo(view)).toBe(true);
     expect(update).toHaveBeenLastCalledWith("before-edit");
   });
+
+  it("destroys the editor when the component is torn down", () => {
+    const { container, unmount } = render(CMTextArea, {
+      textValue: "bye",
+      ownerKey: "document-a",
+      type: "yaml",
+    });
+    const dom = container.querySelector(".cm-editor") as HTMLElement;
+    expect(EditorView.findFromDOM(dom)).not.toBeNull();
+    unmount();
+    expect(document.querySelector(".cm-editor")).toBeNull();
+  });
 });

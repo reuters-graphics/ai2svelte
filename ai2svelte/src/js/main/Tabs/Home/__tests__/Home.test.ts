@@ -30,13 +30,15 @@ beforeEach(async () => {
   evalTS.mockImplementation(hostAnswers());
 });
 
-const hostAnswers = () => async (fn: string) => {
-  if (fn === "setSettingsTransaction")
-    return { state: "committed", revision: "revision-2" };
-  if (fn === "getSettingsDocumentIdentity") return "session-1";
-  if (fn === "fetchTextTranslationDocument") return { path: "/work/map.ai" };
-  return true;
-};
+const hostAnswers =
+  () =>
+  async (fn: string, ..._rest: unknown[]) => {
+    if (fn === "setSettingsTransaction")
+      return { state: "committed", revision: "revision-2" };
+    if (fn === "getSettingsDocumentIdentity") return "session-1";
+    if (fn === "fetchTextTranslationDocument") return { path: "/work/map.ai" };
+    return true;
+  };
 
 afterEach(() => vi.unstubAllGlobals());
 

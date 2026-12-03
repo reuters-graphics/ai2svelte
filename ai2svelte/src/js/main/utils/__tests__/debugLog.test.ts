@@ -167,6 +167,25 @@ describe("debugLog", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "DocumentChangedError",
+    "SaveConsentCancelledError",
+    "SaveConsentRequiredError",
+  ])("withSnapshot never runs the export after a %s", async (name) => {
+    const { withSnapshot, evalTS } = await freshModule();
+    const error = { name, message: "refused" };
+    evalTS.mockRejectedValueOnce(error);
+    const run = vi.fn();
+    await expect(withSnapshot(run, "session-1", false)).rejects.toBe(error);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("withSnapshot treats a plain snapshot I/O failure as nonfatal", async () => {
+    const { withSnapshot, evalTS } = await freshModule();
+    evalTS.mockRejectedValueOnce(new Error("disk full"));
+    expect(await withSnapshot(async () => "ran", "session-1")).toBe("ran");
+  });
+
   it("withSnapshot keeps the newest 5 sessions per file with a snapshot, plus 5 with none", async () => {
     const { withSnapshot, debugDir, evalTS } = await freshModule();
     const sdir = realPath.join(debugDir(), "sessions");

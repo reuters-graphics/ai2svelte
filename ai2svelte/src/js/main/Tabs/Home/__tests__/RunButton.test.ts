@@ -16,6 +16,7 @@ import {
   trackedExportDocument,
   unusedExportFiles,
   unusedExportDocument,
+  recordStyleDraft,
 } from "../../../stores";
 import RunButton from "../RunButton.svelte";
 import { evalTS } from "../../../../__mocks__/bolt";
@@ -649,10 +650,13 @@ describe("RunButton", () => {
     });
 
     describe("failure and commit policy", () => {
-      const toasts = (spy: ReturnType<typeof vi.spyOn>) =>
+      const toasts = (spy: { mock: { calls: unknown[][] } }): string[] =>
         spy.mock.calls
-          .map(([, options]) => (options as any)?.props?.message as string) // eslint-disable-line @typescript-eslint/no-explicit-any
-          .filter(Boolean);
+          .map(
+            ([, options]) =>
+              (options as { props?: { message?: string } })?.props?.message,
+          )
+          .filter((message): message is string => !!message);
       const wrote = (name: string) =>
         evalTS.mock.calls.some(([fn]) => fn === name);
       const engine = (over: Record<string, unknown> = {}) => ({
@@ -839,6 +843,27 @@ describe("RunButton", () => {
           toasts(mountSpy).find((m) => m.includes("external edit")),
         ).toMatch(/draft remains/);
         expect(get(triggerWave)).toBeNull();
+      });
+
+      it("exports a pending Styles edit instead of the older parsed CSS", async () => {
+        settingsDocumentIdentity.set("session-1");
+        styles.set(
+          await postcss().process(".old { color: blue; }", {
+            parser: safeParser,
+          }),
+        );
+        recordStyleDraft("session-1", ".new { color: red; }");
+        evalTS.mockImplementation(host());
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        const call = evalTS.mock.calls.find(([fn]) => fn === "runAi2Svelte")!;
+        expect(call[1].code.css).toContain(".new");
+        expect(call[1].code.css).not.toContain(".old");
+        const save = evalTS.mock.calls.find(
+          ([fn]) => fn === "setSettingsTransaction",
+        )!;
+        expect(save[1]["css-settings"].styleText).toContain(".new");
       });
 
       it("records the commit for its own document when another is active by then", async () => {
