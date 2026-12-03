@@ -12,7 +12,7 @@ type Props = Record<string, XMPValue>;
 const key = (ns: string, name: string) => `${ns}|${name}`;
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const XMP_FLAGS = {
-  FILE_UNKNOWN: 0,
+  FILE_UNKNOWN: 538976288,
   OPEN_FOR_READ: 1,
   OPEN_FOR_UPDATE: 2,
   CLOSE_UPDATE_SAFELY: 1,
@@ -242,8 +242,8 @@ export class FakeAdobe {
         if (!this.staged) return;
         adobe.stagedCloseFlags.push(flag);
         if (
-          adobe.faults.closeBeforeCommit ||
-          adobe.faults.closeBeforeCommitOnce
+          flag === XMP_FLAGS.CLOSE_UPDATE_SAFELY &&
+          (adobe.faults.closeBeforeCommit || adobe.faults.closeBeforeCommitOnce)
         ) {
           adobe.faults.closeBeforeCommitOnce = false;
           throw new Error("close failed");
@@ -251,7 +251,10 @@ export class FakeAdobe {
         adobe.disk = copy(this.staged.props);
         adobe.commits++;
         this.staged = null;
-        if (adobe.faults.closeAfterCommit)
+        if (
+          flag === XMP_FLAGS.CLOSE_UPDATE_SAFELY &&
+          adobe.faults.closeAfterCommit
+        )
           throw new Error("close failed after commit");
       }
     }

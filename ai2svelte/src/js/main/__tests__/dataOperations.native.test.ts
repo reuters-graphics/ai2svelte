@@ -149,6 +149,35 @@ describe("native XMP settings transactions (isolated fake XMP, not Illustrator)"
     ).toBeUndefined();
   });
 
+  it("a plain close would flush a staged packet after a safe-close failure, not discard it", () => {
+    const File = (
+      globalThis as unknown as {
+        XMPFile: new (
+          path: string,
+          format: number,
+          flags: number,
+        ) => {
+          putXMP(meta: FakeMeta): void;
+          closeFile(flags?: number): void;
+        };
+      }
+    ).XMPFile;
+    const handle = new File(
+      "virtual",
+      XMP_FLAGS.FILE_UNKNOWN,
+      XMP_FLAGS.OPEN_FOR_UPDATE,
+    );
+    handle.putXMP(
+      new FakeMeta(JSON.stringify(hidden("probe", "staged-attempt"))),
+    );
+    adobe.faults.closeBeforeCommit = true;
+    expect(() => handle.closeFile(XMP_FLAGS.CLOSE_UPDATE_SAFELY)).toThrow(
+      "close failed",
+    );
+    handle.closeFile();
+    expect(hiddenOf(adobe.disk, "probe")).toBe("staged-attempt");
+  });
+
   it("appends internal properties and complete arrays, structs and qualifiers with memory priority", () => {
     const internal = "http://ns.adobe.com/xap/1.0/|CreatorTool";
     const complex = {

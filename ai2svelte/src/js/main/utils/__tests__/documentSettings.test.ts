@@ -11,6 +11,7 @@ import {
   cache,
   cacheObj,
   documentSettingsRevision,
+  documentLoadEpoch,
   docName,
   lastSaved,
   savedSettings,
@@ -85,6 +86,7 @@ describe("document settings switching", () => {
     active = "a";
     updateInProgress.set(true);
     settingsDocumentIdentity.set("");
+    settingsConflictBlocked.set(false);
     docName.set("");
     settingsObject.set({});
     styles.set(undefined);
@@ -524,7 +526,7 @@ describe("document settings switching", () => {
     }
 
     it("settles as Cancel on Esc and allows a deliberate reload afterwards", async () => {
-      const { loader, pending, dialog } = await openConflict();
+      const { pending, dialog } = await openConflict();
       dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
       await pending;
       expect(get(settingsConflictBlocked)).toBe(true);
@@ -628,11 +630,64 @@ describe("document settings switching", () => {
         settings: { image_format: "default" },
         savedSettings: { image_format: "default" },
         replaceCurrent: true,
+        previousRevision: "revision-a",
+        epoch: get(documentLoadEpoch),
+        draftAtConfirmation: { ...get(settingsObject) },
       });
       expect(get(settingsObject)).toEqual({ image_format: "default" });
       expect(styleText(get(styles))).toBe(css);
       expect(styleDrafts.a.text).toBe(".unsaved{}");
     });
+
+    it.each([false, true])(
+      "S2 loaded before S1 acknowledgment preserves the newer baseline and draft (A cached: %s)",
+      async (cached) => {
+        const loader = createDocumentSettingsLoader();
+        fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+        await loader.load();
+        const previousRevision = get(documentSettingsRevision);
+        const epoch = get(documentLoadEpoch);
+        fetchSnapshot.mockResolvedValueOnce({
+          ...snapshot("a"),
+          revision: "S2",
+          settings: { image_format: "newer-saved" },
+          css: { styleText: ".s2 { color: blue; }" },
+        });
+        await loader.load(undefined, false);
+        const newer = { image_format: "newer-draft" };
+        settingsObject.set(newer);
+        const css = get(styles);
+        const saved = get(savedSettings);
+        const last = get(lastSaved);
+        if (cached) {
+          active = "b";
+          fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+          await loader.load();
+        }
+        await reconcileWrite({
+          identity: "a",
+          revision: "S1",
+          previousRevision,
+          epoch,
+          settings: { image_format: "old-attempt" },
+          styleText: ".s1 { color: red; }",
+          replaceCurrent: true,
+          draftAtConfirmation: newer,
+        });
+        expect(cacheObj.a.baselineRevision).toBe("S2");
+        expect(cacheObj.a.baselineSettings).toEqual({
+          image_format: "newer-saved",
+        });
+        expect(cacheObj.a.settingsObject).toBe(newer);
+        expect(cacheObj.a.styles).toBe(css);
+        if (!cached) {
+          expect(get(documentSettingsRevision)).toBe("S2");
+          expect(get(savedSettings)).toBe(saved);
+          expect(get(settingsObject)).toBe(newer);
+          expect(get(lastSaved)).toBe(last);
+        }
+      },
+    );
 
     it("cannot reconcile a write without a committed revision", async () => {
       expect(await reconcileWrite({ identity: "a" })).toBe(false);

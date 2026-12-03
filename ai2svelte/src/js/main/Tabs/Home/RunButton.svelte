@@ -743,6 +743,7 @@
         !(await reconcileWrite({
           identity: expectedSettingsIdentity,
           revision: saved.revision,
+          previousRevision: expectedRevision,
           settings: exportSettings,
           styleText: exportStyleText ?? "",
         }))

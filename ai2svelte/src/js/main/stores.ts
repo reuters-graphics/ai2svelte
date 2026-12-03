@@ -179,12 +179,13 @@ export async function commitStyles(
     expectedRevision ??
     recordStyleDraft(expectedIdentity, styleText(get(styles)));
   const docAtStart = get(docName);
-  const loadingAtStart = get(updateInProgress);
+  const loadingAtStart = get(updateInProgress) || get(settingsConflictBlocked);
   const result = await pending;
   if (result === undefined) return;
   if (
     !loadingAtStart &&
     !get(updateInProgress) &&
+    !get(settingsConflictBlocked) &&
     get(docName) === docAtStart &&
     get(settingsDocumentIdentity) === expectedIdentity &&
     styleDrafts[expectedIdentity]?.revision === revision

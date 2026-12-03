@@ -38,6 +38,9 @@ export type WrittenMetadata = {
   // reset: also replace the working settings, and the saved view of them
   replaceCurrent?: boolean;
   savedSettings?: SettingsObject;
+  previousRevision?: string;
+  epoch?: number;
+  draftAtConfirmation?: SettingsObject;
 };
 
 // Records a successful write as the new saved baseline of the document that
@@ -60,12 +63,27 @@ export async function reconcileWrite(
   }
   // everything below runs synchronously, after the last await
   if (identity === get(settingsDocumentIdentity) && !get(updateInProgress)) {
+    // A newer load/write may have overtaken this acknowledgment. Revisions
+    // are opaque CAS tokens, not sortable versions; only advance the baseline
+    // we wrote against. An already-loaded own write needs no reconciliation.
+    if (
+      written.previousRevision !== undefined &&
+      get(documentSettingsRevision) !== written.previousRevision
+    )
+      return true;
     const baseline = get(documentSettingsBaseline);
     documentSettingsRevision.set(revision);
     lastSaved.set({ time: new Date() });
     if (settings) {
       savedSettings.set({ ...(written.savedSettings ?? settings) });
-      if (written.replaceCurrent) settingsObject.set({ ...settings });
+      if (
+        written.replaceCurrent &&
+        written.draftAtConfirmation &&
+        (written.epoch === undefined ||
+          written.epoch === get(documentLoadEpoch)) &&
+        settingsMatch(get(settingsObject), written.draftAtConfirmation)
+      )
+        settingsObject.set({ ...settings });
     }
     if (written.styleText !== undefined) {
       savedStyles.set(parsed ?? get(styles));
@@ -78,10 +96,21 @@ export async function reconcileWrite(
   }
   const entry = cacheObj[identity];
   if (entry) {
+    if (
+      written.previousRevision !== undefined &&
+      entry.baselineRevision !== undefined &&
+      entry.baselineRevision !== written.previousRevision
+    )
+      return true;
     const baselineSettings = settings ?? entry.baselineSettings ?? {};
     const baselineStyleText =
       written.styleText ?? entry.baselineStyleText ?? "";
-    if (settings && written.replaceCurrent)
+    if (
+      settings &&
+      written.replaceCurrent &&
+      written.draftAtConfirmation &&
+      settingsMatch(entry.settingsObject, written.draftAtConfirmation)
+    )
       entry.settingsObject = { ...settings };
     entry.baselineRevision = revision;
     entry.baselineSettings = baselineSettings;

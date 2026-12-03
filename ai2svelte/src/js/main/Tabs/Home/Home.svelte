@@ -104,6 +104,8 @@
         !(await reconcileWrite({
           identity: expectedIdentity,
           revision: saved.revision,
+          previousRevision: revision,
+          epoch,
           settings: frozenSettings,
           styleText: frozenStyleText,
         }))

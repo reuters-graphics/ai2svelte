@@ -11,11 +11,19 @@ import {
   updateInProgress,
   settingsDocumentIdentity,
   documentSettingsRevision,
+  documentSettingsBaseline,
+  documentLoadEpoch,
+  cache,
+  cacheObj,
+  recordStyleDraft,
+  styleDrafts,
+  lastSaved,
 } from "../../stores";
 import { get } from "svelte/store";
 import { evalTS } from "../../../__mocks__/bolt";
 import { confirmAction } from "../../utils/confirmAction";
 import { reconcileWrite } from "../../utils/documentSettings";
+import { fetchSettings } from "../../utils/utils";
 
 vi.mock("../../utils/confirmAction", () => ({ confirmAction: vi.fn() }));
 vi.mock("../../utils/documentSettings", () => ({ reconcileWrite: vi.fn() }));
@@ -157,6 +165,15 @@ describe("Changes summary", () => {
       hostState = { name: "map.ai", fullPath: "/work/map.ai" };
       vi.mocked(confirmAction).mockReset().mockResolvedValue(true);
       vi.mocked(reconcileWrite).mockReset().mockResolvedValue(true);
+      vi.mocked(fetchSettings)
+        .mockReset()
+        .mockResolvedValue({
+          settings: {},
+          savedSettings: {},
+          styles: get(styles)!,
+          savedStyles: get(savedStyles)!,
+          lastSaved: "Never",
+        });
       vi.mocked(evalTS).mockImplementation((async (name: string) => {
         if (name === "getDocumentSaveState") return hostState;
         if (name === "setSettingsTransaction")
@@ -205,6 +222,119 @@ describe("Changes summary", () => {
         }),
       );
       expect(await screen.findByText(/were reset/)).toBeInTheDocument();
+    });
+
+    it.each(["native acknowledgment", "defaults parsing"] as const)(
+      "reset preserves a newer A edit made during delayed %s and keeps CSS",
+      async (phase) => {
+        const actual = await vi.importActual<
+          typeof import("../../utils/documentSettings")
+        >("../../utils/documentSettings");
+        vi.mocked(reconcileWrite).mockImplementation(actual.reconcileWrite);
+        const css = await postcss().process(".saved { color: red; }", {
+          from: undefined,
+        });
+        styles.set(css);
+        savedStyles.set(css);
+        settingsObject.set({ image_format: "png" });
+        documentSettingsBaseline.set({
+          settings: { image_format: "png" },
+          styleText: css.root.toString(),
+        });
+        const stop = cache.subscribe(() => {});
+        recordStyleDraft("session-a", ".css-draft { color: blue; }");
+        let releaseWrite: (value: unknown) => void = () => {};
+        let releaseDefaults: (
+          value: Awaited<ReturnType<typeof fetchSettings>>,
+        ) => void = () => {};
+        const host = evalTS.getMockImplementation()!;
+        if (phase === "native acknowledgment") {
+          evalTS.mockImplementation((name: string, ...args: unknown[]) =>
+            name === "setSettingsTransaction"
+              ? new Promise((resolve) => {
+                  releaseWrite = resolve;
+                })
+              : host(name, ...args),
+          );
+        } else {
+          vi.mocked(fetchSettings).mockImplementationOnce(
+            () =>
+              new Promise((resolve) => {
+                releaseDefaults = resolve;
+              }),
+          );
+        }
+        try {
+          render(Changes);
+          await click();
+          await vi.waitFor(() => expect(written()).toHaveLength(1));
+          if (phase === "defaults parsing")
+            await vi.waitFor(() => expect(fetchSettings).toHaveBeenCalled());
+          const newer = { image_format: "newer-draft" };
+          settingsObject.set(newer);
+          if (phase === "native acknowledgment")
+            releaseWrite({ state: "committed", revision: "revision-reset" });
+          else
+            releaseDefaults({
+              settings: {},
+              savedSettings: {},
+              styles: css,
+              savedStyles: css,
+              lastSaved: "Never",
+            });
+          await vi.waitFor(() => expect(reconcileWrite).toHaveBeenCalled());
+          await screen.findByText(/were reset/);
+          expect(get(settingsObject)).toBe(newer);
+          expect(cacheObj["session-a"].dirty).toBe(true);
+          expect(get(documentSettingsBaseline).settings).toEqual({});
+          expect(get(savedSettings)).toEqual({});
+          expect(get(styles)).toBe(css);
+          expect(styleDrafts["session-a"].text).toContain(".css-draft");
+          expect(reconcileWrite).toHaveBeenCalledWith(
+            expect.objectContaining({
+              previousRevision: "revision-a",
+              draftAtConfirmation: { image_format: "png" },
+            }),
+          );
+        } finally {
+          stop();
+        }
+      },
+    );
+
+    it("a delayed reset acknowledgment cannot overwrite an already-loaded S2 baseline or draft", async () => {
+      const actual = await vi.importActual<
+        typeof import("../../utils/documentSettings")
+      >("../../utils/documentSettings");
+      vi.mocked(reconcileWrite).mockImplementation(actual.reconcileWrite);
+      let release: (value: unknown) => void = () => {};
+      const host = evalTS.getMockImplementation()!;
+      evalTS.mockImplementation((name: string, ...args: unknown[]) =>
+        name === "setSettingsTransaction"
+          ? new Promise((resolve) => {
+              release = resolve;
+            })
+          : host(name, ...args),
+      );
+      render(Changes);
+      await click();
+      await vi.waitFor(() => expect(written()).toHaveLength(1));
+      const s2 = { image_format: "new-saved" };
+      const draft = { image_format: "new-draft" };
+      const savedAt = { time: new Date(2) };
+      documentSettingsRevision.set("S2");
+      documentLoadEpoch.update((n) => n + 1);
+      documentSettingsBaseline.set({ settings: s2, styleText: "" });
+      savedSettings.set(s2);
+      settingsObject.set(draft);
+      lastSaved.set(savedAt);
+      release({ state: "committed", revision: "S1" });
+      await screen.findByText(/were reset/);
+      expect(get(documentSettingsRevision)).toBe("S2");
+      expect(get(savedSettings)).toBe(s2);
+      expect(get(settingsObject)).toBe(draft);
+      expect(get(lastSaved)).toBe(savedAt);
+      expect(get(documentSettingsBaseline).settings).toBe(s2);
     });
 
     it("ignores a second click while one reset is still reading", async () => {

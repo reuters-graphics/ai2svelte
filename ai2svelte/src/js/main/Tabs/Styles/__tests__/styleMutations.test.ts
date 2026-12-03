@@ -169,6 +169,7 @@ describe("actual shadow, animation and pill mutation ownership", () => {
     const other = await postcss().process(".b { color: green; }", {
       from: undefined,
     });
+
     styles.set(other);
     stylesState.cssSelector = ".b";
     await finish(0);
@@ -176,6 +177,17 @@ describe("actual shadow, animation and pill mutation ownership", () => {
     expect(get(styles)).toBe(other);
     expect(stylesState.cssSelector).toBe(".b");
     expect(styleDrafts.a.text).not.toContain(".target");
+  });
+
+  it("a parse finishing during an unresolved conflict keeps the owned draft without changing the displayed baseline", async () => {
+    render(PillsContainer, { styles: baseline });
+    await fireEvent.click(screen.getByRole("img", { name: "Remove .target" }));
+    settingsConflictBlocked.set(true);
+    await finish(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(get(styles)).toBe(baseline);
+    expect(styleDrafts.a.text).not.toContain(".target");
+    expect(stylesState.cssSelector).toBe(".target");
   });
 
   it("a pill removal that committed just before B loaded cannot change B's target afterwards", async () => {

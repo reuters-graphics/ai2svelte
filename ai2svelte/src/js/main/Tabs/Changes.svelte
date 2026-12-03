@@ -94,6 +94,7 @@
         confirmLabel: "Reset settings",
       });
       if (!confirmed || changed()) return;
+      const draftAtConfirmation = { ...$settingsObject };
       const result = await evalTS(
         "setSettingsTransaction",
         { "ai-settings": {}, version: { version } },
@@ -131,13 +132,21 @@
           settings: defaults.settings,
           savedSettings: defaults.savedSettings,
           replaceCurrent: true,
+          draftAtConfirmation,
+          previousRevision: revision,
+          epoch,
         }))
       ) {
         await refreshSettings(true);
       }
-      if ($settingsDocumentIdentity === identity) lastSaved.set("Never");
+      if (
+        $settingsDocumentIdentity === identity &&
+        $documentSettingsRevision === committedRevision &&
+        !$updateInProgress
+      )
+        lastSaved.set("Never");
       notify(
-        `Settings of “${state.name}” were reset. Its CSS styles were kept.`,
+        `Saved settings of “${state.name}” were reset. Its CSS styles and any later drafts or saved changes were kept.`,
       );
     } catch (error) {
       console.error("[ai2svelte] Reset failed:", error);
