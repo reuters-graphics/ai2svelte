@@ -574,41 +574,105 @@ describe("RunButton", () => {
       );
     });
 
-    it("does not offer deletion when the latest Svelte output cannot be read", async () => {
-      const manifest = {
-        schemaVersion: 1 as const,
-        files: ["../output/unused.svg"],
-      };
-      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockImplementation(() => {
-        throw new Error("unreadable component");
-      });
-      evalTS.mockImplementation(async (fn: string) => {
-        if (fn === "fetchExportDocument") return translationDocument();
-        if (fn === "getExportManifest") return manifest;
-        return fn === "runAi2Svelte"
-          ? {
-              missingFontFamilies: [],
-              errors: [],
-              warnings: [],
-              outputFiles: ["/output/current.svelte"],
-            }
-          : true;
-      });
+    it.each([
+      { outputFiles: ["/output/current.svelte"] },
+      { outputFiles: ["/output/current.svelte", "/output/step3.svelte"] },
+    ])(
+      "preserves assets used by earlier batch components when exporting $outputFiles",
+      async ({ outputFiles }) => {
+        const manifest = {
+          schemaVersion: 1 as const,
+          files: [
+            "../output/step1.svelte",
+            "../output/step1.png",
+            "../output/current.svelte",
+            "../output/replaced.png",
+            "../output/unused.svg",
+          ],
+        };
+        vi.mocked(fs.readFileSync).mockImplementation((file) =>
+          file === "/output/step1.svelte"
+            ? '<img src="./step1.png">'
+            : '<img src="./current.webp">',
+        );
+        evalTS.mockImplementation(async (fn: string) => {
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return manifest;
+          if (fn === "setSettingsTransaction") return { state: "committed" };
+          return fn === "runAi2Svelte"
+            ? {
+                missingFontFamilies: [],
+                errors: [],
+                warnings: [],
+                outputFiles: [...outputFiles, "/output/current.webp"],
+              }
+            : true;
+        });
 
-      render(RunButton);
-      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
-      await vi.runAllTimersAsync();
+        render(RunButton);
+        await user.click(
+          screen.getByRole("button", { name: /Run AI2SVELTE/i }),
+        );
+        await vi.runAllTimersAsync();
 
-      expect(get(unusedExportFiles)).toEqual([]);
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(errorSpy).toHaveBeenCalledWith(
-        "[ai2svelte] couldn't read exported Svelte files for cleanup review:",
-        expect.any(Error),
-      );
-      errorSpy.mockRestore();
-    });
+        expect(get(unusedExportFiles)).toEqual([
+          "/output/replaced.png",
+          "/output/unused.svg",
+        ]);
+        expect(screen.getByRole("dialog")).not.toHaveTextContent(
+          "/output/step1.png",
+        );
+        expect(fs.readFileSync).toHaveBeenCalledWith(
+          "/output/step1.svelte",
+          "utf8",
+        );
+      },
+    );
+
+    it.each(["current", "earlier"])(
+      "does not offer deletion when the %s Svelte output cannot be read",
+      async (unreadable) => {
+        const manifest = {
+          schemaVersion: 1 as const,
+          files: ["../output/unused.svg", "../output/earlier.svelte"],
+        };
+        const errorSpy = vi
+          .spyOn(console, "error")
+          .mockImplementation(() => {});
+        vi.mocked(fs.existsSync).mockReturnValue(true);
+        vi.mocked(fs.readFileSync).mockImplementation((file) => {
+          if (file === `/output/${unreadable}.svelte`)
+            throw new Error("unreadable component");
+          return "";
+        });
+        evalTS.mockImplementation(async (fn: string) => {
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return manifest;
+          return fn === "runAi2Svelte"
+            ? {
+                missingFontFamilies: [],
+                errors: [],
+                warnings: [],
+                outputFiles: ["/output/current.svelte"],
+              }
+            : true;
+        });
+
+        render(RunButton);
+        await user.click(
+          screen.getByRole("button", { name: /Run AI2SVELTE/i }),
+        );
+        await vi.runAllTimersAsync();
+
+        expect(get(unusedExportFiles)).toEqual([]);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(errorSpy).toHaveBeenCalledWith(
+          "[ai2svelte] couldn't read exported Svelte files for cleanup review:",
+          expect.any(Error),
+        );
+        errorSpy.mockRestore();
+      },
+    );
 
     it("preserves the wave source after a successful export longer than two seconds", async () => {
       let finishExport!: (value: unknown) => void;

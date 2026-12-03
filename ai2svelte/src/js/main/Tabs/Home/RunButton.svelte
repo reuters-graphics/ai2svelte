@@ -597,9 +597,13 @@
           );
           if (!result?.errors?.length && svelteFiles.length) {
             try {
-              const svelteContents = svelteFiles.map((file) =>
-                fs.readFileSync(file, "utf8"),
-              );
+              // Earlier batch outputs may still use assets the latest run doesn't.
+              const svelteContents = resolveOutputPaths(
+                nextManifest.files,
+                exportDocument.path,
+              )
+                .filter((file) => file.toLowerCase().endsWith(".svelte"))
+                .map((file) => fs.readFileSync(file, "utf8"));
               unusedFiles = findUnreferencedAssets(
                 previousFiles,
                 svelteContents,
