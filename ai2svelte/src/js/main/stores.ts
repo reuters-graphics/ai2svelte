@@ -8,6 +8,8 @@ import type {
 } from "./Tabs/types";
 import { generateAllMixins } from "./utils/cssUtils";
 import type { Result, Root } from "postcss";
+import scss from "postcss-scss";
+import { stringToStyles } from "./Tabs/Styles/utils";
 
 // --- Svelte stores (legacy reactive primitives) ---
 // These stores use Svelte 4's writable/derived API and are consumed throughout
@@ -84,13 +86,52 @@ export const lastSaved: Writable<{ time: Date } | "Never"> = writable("Never");
 export const styleDrafts: Record<string, { text: string; revision: number }> =
   {};
 
+// Revisions only ever increase per document, even after a draft is committed
+// and deleted, so a slow parse from an older edit can never match a newer one.
+const styleRevisionCounters: Record<string, number> = {};
+
+// Bumped whenever a draft appears or disappears so the cache re-derives and
+// a pending (not yet parsed) edit counts as unsaved work.
+export const styleDraftTick = writable(0);
+
 export function recordStyleDraft(identity: string, text: string): number {
-  const revision = (styleDrafts[identity]?.revision ?? 0) + 1;
+  const revision = (styleRevisionCounters[identity] ?? 0) + 1;
+  styleRevisionCounters[identity] = revision;
   styleDrafts[identity] = { text, revision };
+  styleDraftTick.update((tick) => tick + 1);
   return revision;
 }
 
-function settingsMatch(a: SettingsObject, b: SettingsObject): boolean {
+export function clearStyleDraft(identity: string, revision?: number) {
+  const draft = styleDrafts[identity];
+  if (!draft || (revision !== undefined && draft.revision !== revision)) return;
+  delete styleDrafts[identity];
+  styleDraftTick.update((tick) => tick + 1);
+}
+
+// The newest CSS this document owns as a fresh AST to mutate: an unparsed
+// pending edit wins over the last parsed styles, so a UI toggle made while an
+// editor change is still parsing builds on it instead of dropping it.
+// Undefined when the pending edit cannot be parsed (nothing safe to build on).
+export function latestStyleRoot(
+  identity = get(settingsDocumentIdentity),
+): Root | undefined {
+  const draft = styleDrafts[identity];
+  if (draft) {
+    try {
+      return scss.parse(draft.text) as unknown as Root;
+    } catch {
+      return undefined;
+    }
+  }
+  return get(styles)?.root?.clone();
+}
+
+export function latestStyleText(identity = get(settingsDocumentIdentity)) {
+  return styleDrafts[identity]?.text ?? styleText(get(styles));
+}
+
+export function settingsMatch(a: SettingsObject, b: SettingsObject): boolean {
   const aKeys = Object.keys(a);
   return (
     aKeys.length === Object.keys(b).length &&
@@ -98,7 +139,7 @@ function settingsMatch(a: SettingsObject, b: SettingsObject): boolean {
   );
 }
 
-function styleText(result: Result<Root> | undefined): string {
+export function styleText(result: Result<Root> | undefined): string {
   return result?.root?.toString() || "";
 }
 
@@ -111,6 +152,9 @@ export const lastPreviewObject: Writable<PreviewObject> = writable({
 
 export const docName: Writable<string> = writable("");
 export const settingsDocumentIdentity = writable("");
+// Bumped each time a document's settings finish loading, so a handler can
+// tell that the document was reloaded (even back to the same identity).
+export const documentLoadEpoch = writable(0);
 export const documentSettingsRevision = writable("");
 export const settingsConflictBlocked = writable(false);
 export const documentSettingsBaseline = writable<{
@@ -142,7 +186,7 @@ export async function commitStyles(
     styleDrafts[expectedIdentity]?.revision === revision
   ) {
     styles.set(result);
-    delete styleDrafts[expectedIdentity];
+    clearStyleDraft(expectedIdentity, revision);
   }
 }
 
@@ -156,6 +200,8 @@ export const cacheObj: Record<
     dirty: boolean;
     revision?: number;
     baselineRevision?: string;
+    baselineSettings?: SettingsObject;
+    baselineStyleText?: string;
   }
 > = {};
 
@@ -168,6 +214,7 @@ export const cache = derived(
     updateInProgress,
     documentSettingsRevision,
     documentSettingsBaseline,
+    styleDraftTick,
   ],
   () => {
     if (get(updateInProgress)) return cacheObj;
@@ -187,7 +234,20 @@ export const cache = derived(
       dirty,
       revision: draft?.revision,
       baselineRevision: get(documentSettingsRevision),
+      baselineSettings: baseline.settings,
+      baselineStyleText: baseline.styleText,
     };
     return cacheObj;
   },
 );
+
+// Parses and commits the owner's pending edit now. True when no unresolved
+// draft remains (nothing pending, or it committed to the active document).
+export async function flushStyleDraft(
+  identity = get(settingsDocumentIdentity),
+): Promise<boolean> {
+  const draft = styleDrafts[identity];
+  if (!draft) return true;
+  await commitStyles(stringToStyles(draft.text), identity, draft.revision);
+  return !styleDrafts[identity];
+}

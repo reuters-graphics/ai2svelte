@@ -87,6 +87,68 @@ export type HiddenDataTransaction = {
   reason?: string;
 };
 
+function rawForKeys(meta: XMPMetaInstance, keys: string[]) {
+  const raw: Array<string | null> = [];
+  for (let i = 0; i < keys.length; i++) raw.push(readRaw(meta, keys[i]));
+  return raw;
+}
+
+function sameRaw(a: Array<string | null>, b: Array<string | null>) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+// Priority when preparing the packet Illustrator will write on its next native
+// save: our written keys, then every hidden-namespace property already on disk,
+// then the document's pending in-memory properties (other namespaces win over
+// disk), and finally disk-only simple properties from other namespaces, which
+// would otherwise vanish on that save. Structured/array nodes absent from
+// memory are not merged (they stay in the disk write).
+function mergeDiskProperties(disk: XMPMetaInstance, memory: XMPMetaInstance) {
+  const iterator = disk.iterator(XMPConst!.ITERATOR_JUST_LEAF_NODES);
+  let node = iterator.next();
+  while (node) {
+    const path = String(node.path);
+    const simple = path.indexOf("[") < 0 && path.indexOf("/") < 0;
+    if (simple) {
+      const ours = node.namespace === HIDDEN_NAMESPACE;
+      if (ours || !memory.doesPropertyExist(node.namespace, path)) {
+        memory.setProperty(node.namespace, path, String(node.value));
+      }
+    }
+    node = iterator.next();
+  }
+}
+
+function memoryRaw(doc: Document, keys: string[]) {
+  const packet = String(doc.XMPString || "");
+  if (!packet) return null;
+  return rawForKeys(new XMPMeta!(packet), keys);
+}
+
+// Puts the document's in-memory packet back and proves the hidden keys match.
+function restoreMemory(
+  doc: Document,
+  packet: string,
+  keys: string[],
+  expected: Array<string | null>,
+) {
+  try {
+    try {
+      doc.XMPString = packet;
+    } catch (assignError) {
+      // memory that never changed needs no restoring
+      const untouched = memoryRaw(doc, keys);
+      return !!untouched && sameRaw(untouched, expected);
+    }
+    const current = memoryRaw(doc, keys);
+    return !!current && sameRaw(current, expected);
+  } catch (error) {
+    return false;
+  }
+}
+
 export function storeHiddenDataBundle(
   values: Record<string, unknown>,
   expectedRevision?: string,
@@ -94,9 +156,23 @@ export function storeHiddenDataBundle(
   revisionKeys?: string[],
 ): HiddenDataTransaction {
   let xmpFile: XMPFileInstance | null = null;
-  let originalMemoryPacket = "";
-  let memoryChanged = false;
-  let diskWriteStarted = false;
+  const keys = objectKeys(values);
+  const revisionKeysToCheck = revisionKeys || keys;
+  const verifyKeys = revisionKeysToCheck.slice(0);
+  for (let i = 0; i < keys.length; i++) {
+    let known = false;
+    for (let j = 0; j < verifyKeys.length; j++) {
+      if (verifyKeys[j] === keys[i]) known = true;
+    }
+    if (!known) verifyKeys.push(keys[i]);
+  }
+  let originalPacket = "";
+  let rollbackPacket = "";
+  let originalMemoryRaw: Array<string | null> = [];
+  let preparedPacket = "";
+  let diskBefore: Array<string | null> = [];
+  let diskAfter: Array<string | null> = [];
+  let diskMeta: XMPMetaInstance | null = null;
   try {
     if (ExternalObject.AdobeXMPScript === undefined) {
       ExternalObject.AdobeXMPScript = new ExternalObject("lib:AdobeXMPScript");
@@ -107,76 +183,131 @@ export function storeHiddenDataBundle(
         reason: "Save the Illustrator document before saving metadata.",
       };
     }
-    const filePath = doc.fullName.fsName;
     xmpFile = new XMPFile(
-      filePath,
+      doc.fullName.fsName,
       XMPConst!.UNKNOWN,
       XMPConst!.OPEN_FOR_UPDATE,
     );
-    const diskMeta = xmpFile.getXMP();
+    diskMeta = xmpFile.getXMP();
     registerHiddenNamespace();
-    const keys = objectKeys(values);
-    const revisionKeysToCheck = revisionKeys || keys;
-    const currentRaw: Array<string | null> = [];
-    for (let i = 0; i < revisionKeysToCheck.length; i++)
-      currentRaw.push(readRaw(diskMeta, revisionKeysToCheck[i]));
-    const currentRevision = JSON.stringify(currentRaw);
+    diskBefore = rawForKeys(diskMeta, verifyKeys);
+    const currentRevision = JSON.stringify(
+      rawForKeys(diskMeta, revisionKeysToCheck),
+    );
     if (
       expectedRevision !== undefined &&
       expectedRevision !== currentRevision
     ) {
+      closeQuietly(xmpFile);
       return {
         state: "unchanged",
         revision: currentRevision,
         reason: "Saved settings changed externally. Refresh before retrying.",
       };
     }
-
-    originalMemoryPacket = String(doc.XMPString || "");
-    const memoryMeta =
-      originalMemoryPacket && XMPMeta
-        ? new XMPMeta(originalMemoryPacket)
-        : XMPMeta
-          ? new XMPMeta(diskMeta.serialize())
-          : null;
-    if (!memoryMeta) throw new Error("XMPScript metadata is unavailable.");
+    // Everything fallible is prepared before the first write.
+    const diskPacket = diskMeta.serialize();
+    originalPacket = String(doc.XMPString || "");
+    const memoryMeta = new XMPMeta!(originalPacket || diskPacket);
+    mergeDiskProperties(diskMeta, memoryMeta);
+    // The rollback target keeps the old tuple but also the disk-only metadata,
+    // so a failed write can't make the next native save drop it.
+    originalMemoryRaw = rawForKeys(memoryMeta, verifyKeys);
+    rollbackPacket = memoryMeta.serialize();
+    const serialized: Record<string, string> = {};
     for (let i = 0; i < keys.length; i++) {
-      const serialized = JSON.stringify(values[keys[i]]);
-      if (typeof serialized !== "string")
+      const text = JSON.stringify(values[keys[i]]);
+      if (typeof text !== "string")
         throw new Error("Metadata values must be JSON serializable.");
-      memoryMeta.setProperty(HIDDEN_NAMESPACE, keys[i], serialized);
-      diskMeta.setProperty(HIDDEN_NAMESPACE, keys[i], serialized);
+      serialized[keys[i]] = text;
     }
-    const preparedMemoryPacket = memoryMeta.serialize();
-    doc.XMPString = preparedMemoryPacket;
-    memoryChanged = true;
-    diskWriteStarted = true;
-    xmpFile.putXMP(diskMeta);
-    xmpFile.closeFile(XMPConst!.CLOSE_UPDATE_SAFELY);
-    xmpFile = null;
-    const committed = readValues(diskMeta, revisionKeysToCheck);
-    return { state: "committed", revision: committed.revision };
+    for (let i = 0; i < keys.length; i++) {
+      memoryMeta.setProperty(HIDDEN_NAMESPACE, keys[i], serialized[keys[i]]);
+      diskMeta.setProperty(HIDDEN_NAMESPACE, keys[i], serialized[keys[i]]);
+    }
+    diskAfter = rawForKeys(diskMeta, verifyKeys);
+    preparedPacket = memoryMeta.serialize();
   } catch (e) {
-    let restored = false;
-    if (memoryChanged && !diskWriteStarted) {
-      try {
-        doc.XMPString = originalMemoryPacket;
-        restored = true;
-      } catch (restoreError) {
-        restored = false;
-      }
-    }
-    $.writeln("Error storing data: " + errorText(e));
-    let writeState: "unknown" | "unchanged" = "unchanged";
-    if (diskWriteStarted) writeState = "unknown";
-    if (memoryChanged && !restored) writeState = "unknown";
-    return {
-      state: writeState,
-      reason: errorText(e),
-    };
-  } finally {
     closeQuietly(xmpFile);
+    $.writeln("Error preparing data: " + errorText(e));
+    return { state: "unchanged", reason: errorText(e) };
   }
+
+  const failures: string[] = [];
+  let memoryTouched = false;
+  try {
+    memoryTouched = true;
+    doc.XMPString = preparedPacket;
+    const assigned = memoryRaw(doc, verifyKeys);
+    if (!assigned || !sameRaw(assigned, diskAfter)) {
+      throw new Error("The document's in-memory metadata was not updated.");
+    }
+  } catch (e) {
+    closeQuietly(xmpFile);
+    xmpFile = null;
+    const restored =
+      !memoryTouched ||
+      restoreMemory(doc, rollbackPacket, verifyKeys, originalMemoryRaw);
+    $.writeln("Error mirroring data: " + errorText(e));
+    return {
+      state: restored ? "unchanged" : "unknown",
+      reason:
+        errorText(e) +
+        (restored
+          ? ""
+          : " The in-memory metadata could not be verified or restored."),
+    };
+  }
+
+  try {
+    xmpFile!.putXMP(diskMeta!);
+    xmpFile!.closeFile(XMPConst!.CLOSE_UPDATE_SAFELY);
+    xmpFile = null;
+  } catch (e) {
+    failures.push(errorText(e));
+  }
+  closeQuietly(xmpFile);
+  xmpFile = null;
+
+  // Whatever the write reported, only the file itself says what is on disk.
+  let verified: Array<string | null> | null = null;
+  let verifiedRevision = "";
+  try {
+    const check = readHiddenDataBundle(verifyKeys, doc);
+    verified = JSON.parse(check.revision) as Array<string | null>;
+    verifiedRevision = JSON.stringify(
+      verified.slice(0, revisionKeysToCheck.length),
+    );
+  } catch (e) {
+    failures.push("Could not verify the saved metadata: " + errorText(e));
+  }
+  if (verified && sameRaw(verified, diskAfter)) {
+    if (failures.length) $.writeln("Write reported: " + failures.join("; "));
+    return { state: "committed", revision: verifiedRevision };
+  }
+  if (verified && sameRaw(verified, diskBefore)) {
+    const restored = restoreMemory(
+      doc,
+      rollbackPacket,
+      verifyKeys,
+      originalMemoryRaw,
+    );
+    return {
+      state: restored ? "unchanged" : "unknown",
+      revision: verifiedRevision,
+      reason:
+        (failures.join("; ") || "The metadata write did not take effect.") +
+        (restored
+          ? ""
+          : " The in-memory metadata could not be restored; do not save the document in Illustrator before reloading settings."),
+    };
+  }
+  return {
+    state: "unknown",
+    reason:
+      failures.join("; ") ||
+      "The saved metadata no longer matches what was written.",
+  };
 }
 
 export function storeHiddenData(

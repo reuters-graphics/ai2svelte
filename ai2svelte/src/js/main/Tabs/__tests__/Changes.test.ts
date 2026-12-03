@@ -12,7 +12,17 @@ import {
   settingsDocumentIdentity,
   documentSettingsRevision,
 } from "../../stores";
+import { get } from "svelte/store";
 import { evalTS } from "../../../__mocks__/bolt";
+import { confirmAction } from "../../utils/confirmAction";
+import { reconcileWrite } from "../../utils/documentSettings";
+
+vi.mock("../../utils/confirmAction", () => ({ confirmAction: vi.fn() }));
+vi.mock("../../utils/documentSettings", () => ({ reconcileWrite: vi.fn() }));
+vi.mock("../../utils/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/utils")>()),
+  fetchSettings: vi.fn(async () => ({ settings: {}, savedSettings: {} })),
+}));
 
 describe("Changes summary", () => {
   beforeEach(async () => {
@@ -131,83 +141,156 @@ describe("Changes summary", () => {
     expect(container.querySelector(".status-modified")).not.toBeInTheDocument();
   });
 
-  it("does not mutate on reset cancellation and writes only settings/version atomically", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
-    vi.mocked(evalTS).mockResolvedValue("session-a" as never);
-    render(Changes);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Reset file metadata" }),
-    );
-    expect(evalTS).toHaveBeenCalledTimes(1);
-    expect(evalTS).not.toHaveBeenCalledWith(
-      "setSettingsTransaction",
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-    );
-    vi.unstubAllGlobals();
-  });
+  describe("reset file metadata", () => {
+    const click = () =>
+      userEvent.click(
+        screen.getByRole("button", { name: "Reset file metadata" }),
+      );
+    const written = () =>
+      vi
+        .mocked(evalTS)
+        .mock.calls.filter(([name]) => name === "setSettingsTransaction");
+    let hostState: { name: string; fullPath: string };
 
-  it("confirms before a same-document atomic reset and refreshes after commit", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
-    vi.mocked(evalTS).mockImplementation(
-      async (name: string, ...args: unknown[]) => {
-        calls.push(name);
-        if (name === "getSettingsDocumentIdentity") return "session-a";
-        if (name === "setSettingsTransaction") {
-          expect(args[0]).toEqual(
-            expect.objectContaining({
-              "ai-settings": {},
-              version: expect.any(Object),
-            }),
-          );
-          expect(args[0]).not.toHaveProperty("css-settings");
-          return { state: "committed" };
-        }
+    beforeEach(() => {
+      document.body.innerHTML = "";
+      hostState = { name: "map.ai", fullPath: "/work/map.ai" };
+      vi.mocked(confirmAction).mockReset().mockResolvedValue(true);
+      vi.mocked(reconcileWrite).mockReset().mockResolvedValue(true);
+      vi.mocked(evalTS).mockImplementation((async (name: string) => {
+        if (name === "getDocumentSaveState") return hostState;
+        if (name === "setSettingsTransaction")
+          return { state: "committed", revision: "revision-b" };
         return true;
+      }) as never);
+    });
+
+    it("names the file and writes nothing when the user cancels", async () => {
+      vi.mocked(confirmAction).mockResolvedValue(false);
+      render(Changes);
+      await click();
+      await vi.waitFor(() => expect(confirmAction).toHaveBeenCalled());
+      const options = vi.mocked(confirmAction).mock.calls[0][0];
+      expect(options.message).toContain("map.ai");
+      expect(options.message).not.toContain("session-a");
+      expect(options.confirmLabel).toBe("Reset settings");
+      expect(written()).toEqual([]);
+    });
+
+    it("resets only ai-settings and version, bound to the confirmed file, and keeps CSS and drafts", async () => {
+      const css = await postcss().process(".draft { color: red; }", {
+        from: undefined,
+      });
+      styles.set(css);
+      render(Changes);
+      await click();
+      await vi.waitFor(() => expect(reconcileWrite).toHaveBeenCalled());
+      expect(written()).toHaveLength(1);
+      const [, values, identity, revision, path] = written()[0] as unknown[];
+      expect(Object.keys(values as object).sort()).toEqual([
+        "ai-settings",
+        "version",
+      ]);
+      expect([identity, revision, path]).toEqual([
+        "session-a",
+        "revision-a",
+        "/work/map.ai",
+      ]);
+      expect(get(styles)).toBe(css);
+      expect(reconcileWrite).toHaveBeenCalledWith(
+        expect.objectContaining({
+          identity: "session-a",
+          revision: "revision-b",
+          replaceCurrent: true,
+        }),
+      );
+      expect(await screen.findByText(/were reset/)).toBeInTheDocument();
+    });
+
+    it("ignores a second click while one reset is still reading", async () => {
+      let release: (value: unknown) => void = () => undefined;
+      vi.mocked(evalTS).mockImplementation((async (name: string) => {
+        if (name === "getDocumentSaveState")
+          return new Promise((resolve) => (release = resolve));
+        return { state: "committed" };
+      }) as never);
+      render(Changes);
+      await click();
+      await click();
+      expect(
+        vi
+          .mocked(evalTS)
+          .mock.calls.filter(([n]) => n === "getDocumentSaveState"),
+      ).toHaveLength(1);
+      release(hostState);
+      await vi.waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+    });
+
+    it("stops before the dialog when the document changed during the host read", async () => {
+      vi.mocked(evalTS).mockImplementation((async (name: string) => {
+        if (name === "getDocumentSaveState") {
+          settingsDocumentIdentity.set("session-b");
+          return hostState;
+        }
+        return { state: "committed" };
+      }) as never);
+      render(Changes);
+      await click();
+      await vi.waitFor(() => expect(evalTS).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(confirmAction).not.toHaveBeenCalled();
+      expect(written()).toEqual([]);
+    });
+
+    it.each([
+      ["document switch", () => settingsDocumentIdentity.set("session-b")],
+      ["a new load starting", () => updateInProgress.set(true)],
+    ])("writes nothing when %s while the dialog is open", async (_n, act) => {
+      vi.mocked(confirmAction).mockImplementation(async () => {
+        act();
+        return true;
+      });
+      render(Changes);
+      await click();
+      await vi.waitFor(() => expect(confirmAction).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(written()).toEqual([]);
+      expect(reconcileWrite).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed read, writes nothing, and can be retried", async () => {
+      vi.mocked(evalTS).mockRejectedValueOnce(new Error("host unavailable"));
+      render(Changes);
+      await click();
+      expect(await screen.findByText(/host unavailable/)).toBeInTheDocument();
+      expect(written()).toEqual([]);
+      await click();
+      await vi.waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(1));
+    });
+
+    it.each([
+      [
+        "unchanged",
+        { state: "unchanged", reason: "external revision changed" },
+        true,
+      ],
+      ["unknown", { state: "unknown", reason: "could not verify" }, false],
+    ])(
+      "does not announce success for a %s write",
+      async (_n, result, refreshes) => {
+        vi.mocked(evalTS).mockImplementation((async (name: string) =>
+          name === "getDocumentSaveState" ? hostState : result) as never);
+        const refreshSettings = vi.fn();
+        render(Changes, { refreshSettings });
+        await click();
+        expect(
+          await screen.findByText(new RegExp(result.reason)),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/were reset/)).not.toBeInTheDocument();
+        expect(reconcileWrite).not.toHaveBeenCalled();
+        expect(refreshSettings).toHaveBeenCalledTimes(refreshes ? 1 : 0);
       },
     );
-    const refreshSettings = vi.fn();
-    render(Changes, { refreshSettings });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Reset file metadata" }),
-    );
-    await vi.waitFor(() =>
-      expect(calls).toEqual([
-        "getSettingsDocumentIdentity",
-        "getSettingsDocumentIdentity",
-        "setSettingsTransaction",
-      ]),
-    );
-    expect(evalTS).toHaveBeenCalledWith(
-      "setSettingsTransaction",
-      expect.any(Object),
-      "session-a",
-      "revision-a",
-    );
-    expect(refreshSettings).toHaveBeenCalledWith(false);
-    vi.unstubAllGlobals();
-  });
-
-  it("does not announce success when the guarded reset fails", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
-    vi.mocked(evalTS).mockImplementation(async (name: string) => {
-      if (name === "getSettingsDocumentIdentity") return "session-a";
-      if (name === "setSettingsTransaction")
-        return { state: "unchanged", reason: "external revision changed" };
-      return true;
-    });
-    const refreshSettings = vi.fn();
-    render(Changes, { refreshSettings });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Reset file metadata" }),
-    );
-    expect(
-      await screen.findByText(/external revision changed/),
-    ).toBeInTheDocument();
-    expect(refreshSettings).toHaveBeenCalledWith(true);
-    vi.unstubAllGlobals();
   });
 
   it("blocks reset while settings are loading or unowned", async () => {

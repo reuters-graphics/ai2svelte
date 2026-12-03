@@ -7,10 +7,7 @@ import { fs, path } from "../../lib/cep/node";
 // touched inside functions, never at module load
 import { csi, evalTS } from "../../lib/utils/bolt";
 import { ns, version } from "../../../shared/shared";
-import {
-  isDocumentChangedError,
-  SAVE_CONSENT_CANCELLED_ERROR,
-} from "../../../shared/documentSettings";
+import { isExportRefusalError } from "../../../shared/documentSettings";
 
 const MAX_SESSIONS = 5; // per .ai file with a kept snapshot, plus 5 with none
 const MAX_SNAPSHOTS = 3; // one per .ai file, so at most 3 files
@@ -279,14 +276,9 @@ export async function withSnapshot<T>(
       pruneSessions(MAX_SESSIONS);
     } catch (e) {
       logEvent("snapshot-failed", toPlain(e));
-      if (
-        isDocumentChangedError(e) ||
-        (!!e &&
-          typeof e === "object" &&
-          "name" in e &&
-          e.name === SAVE_CONSENT_CANCELLED_ERROR)
-      )
-        throw e;
+      // refusals (consent, context) must stop the export; only ordinary
+      // snapshot I/O trouble is nonfatal
+      if (isExportRefusalError(e)) throw e;
     }
   }
   return run();

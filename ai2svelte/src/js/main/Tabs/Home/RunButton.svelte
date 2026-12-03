@@ -14,14 +14,16 @@
     trackedExportDocument,
     unusedExportFiles,
     unusedExportDocument,
+    flushStyleDraft,
   } from "../../stores";
+  import { reconcileWrite } from "../../utils/documentSettings";
   import { evalTS } from "../../../lib/utils/bolt";
   import { fs, path } from "../../../lib/cep/node";
   import { mount } from "svelte";
   import type { Scripts } from "@esTypes/index";
   import {
     isDocumentChangedError,
-    SAVE_CONSENT_CANCELLED_ERROR,
+    isSaveConsentError,
   } from "../../../../shared/documentSettings";
 
   import { userData } from "../../state.svelte";
@@ -341,6 +343,13 @@
   // gate, before the shared $ai2svelteInProgress store is set.
   let starting = $state(false);
 
+  // Shared by every failure after the export started: engine errors, thrown
+  // exceptions and image jobs that did not finish. The output files already
+  // written are not rolled back; only the saved metadata is untouched.
+  function failureMessage(reason: string) {
+    return `Export failed: ${reason}. Your previously saved ai2svelte settings and styles were kept unchanged. The attempted settings and styles remain an unsaved draft in this document so you can correct them and try again. Files already written to the output folder were not removed.`;
+  }
+
   async function reloadBlockedExport() {
     $ai2svelteInProgress = false;
     $alertObject = {
@@ -393,6 +402,22 @@
     await delay(500);
 
     if (window.cep) {
+      if (
+        $updateInProgress ||
+        $settingsDocumentIdentity !== expectedSettingsIdentity
+      ) {
+        await reloadBlockedExport();
+        return;
+      }
+      // an edit still waiting to parse belongs in this export
+      if (!(await flushStyleDraft(expectedSettingsIdentity))) {
+        $alertObject = {
+          flag: true,
+          message:
+            "The CSS in the Styles tab has an error that must be fixed before exporting. Nothing was exported or saved.",
+        };
+        return;
+      }
       if (
         $updateInProgress ||
         $settingsDocumentIdentity !== expectedSettingsIdentity
@@ -509,6 +534,7 @@
                   },
                   translationDocument.identity,
                   expectedSettingsIdentity,
+                  allowOriginalSave,
                 );
                 return { result, document, manifest };
               } finally {
@@ -621,12 +647,7 @@
           await reloadBlockedExport();
           return;
         }
-        if (
-          error &&
-          typeof error === "object" &&
-          "name" in error &&
-          error.name === SAVE_CONSENT_CANCELLED_ERROR
-        ) {
+        if (isSaveConsentError(error)) {
           mount(Toast, {
             target: document.body,
             props: {
@@ -652,8 +673,10 @@
         mount(Toast, {
           target: document.body,
           props: {
-            message: `Error running ai2svelte: ${error instanceof Error ? error.message : String(error)}`,
-            duration: 4000,
+            message: failureMessage(
+              error instanceof Error ? error.message : String(error),
+            ),
+            duration: 7000,
           },
         });
         $ai2svelteInProgress = false;
@@ -671,19 +694,11 @@
         mount(Toast, {
           target: document.body,
           props: {
-            message: `Export failed: ${reason}. Your previously saved ai2svelte settings and styles were kept unchanged. The attempted changes remain an unsaved draft so you can correct them and try again.`,
+            message: failureMessage(reason),
             duration: 7000,
           },
         });
         return;
-      }
-
-      if (missingFontFamilies.length > 0) {
-        missingFontFamilies.forEach((family: string) => {
-          userData.fontsConfig[family] = "";
-        });
-        // update user settings file with missing font families
-        writeFile("user-settings.json", userData);
       }
 
       const saved = await saveSettings(
@@ -712,9 +727,26 @@
         return;
       }
 
-      // fetch updated settings
-      // and update the UI
-      await refreshSettings(false);
+      if (missingFontFamilies.length > 0) {
+        missingFontFamilies.forEach((family: string) => {
+          userData.fontsConfig[family] = "";
+        });
+        // update user settings file with missing font families
+        writeFile("user-settings.json", userData);
+      }
+
+      // Record the write for the document that owns it; whichever document is
+      // active now, or edits made during the export, are left alone.
+      if (
+        !(await reconcileWrite({
+          identity: expectedSettingsIdentity,
+          revision: saved.revision,
+          settings: exportSettings,
+          styleText: exportStyleText ?? "",
+        }))
+      ) {
+        await refreshSettings(true);
+      }
 
       if (unusedFiles.length && exportDocument) {
         openCleanupDialog(unusedFiles, exportDocument, "unused");

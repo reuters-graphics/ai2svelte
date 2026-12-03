@@ -9,6 +9,7 @@
     updateInProgress,
     settingsDocumentIdentity,
     recordStyleDraft,
+    latestStyleRoot,
   } from "../../stores";
   import { stylesState } from "./stylesState.svelte";
 
@@ -43,7 +44,9 @@
     operation: boolean,
   ): Promise<void> {
     if ($updateInProgress || !$styles?.root) return;
-    const root = $styles.root.clone();
+    const identity = $settingsDocumentIdentity;
+    const root = latestStyleRoot(identity);
+    if (!root) return;
     const animationMixinRegex = new RegExp(/.*@include (.*)\(\)/);
     const mixinCheck = animationUsage?.match(animationMixinRegex);
     const animationIdentifier = mixinCheck ? mixinCheck[1] : undefined;
@@ -128,7 +131,6 @@
       removeIfEmpty(rule);
     }
 
-    const identity = $settingsDocumentIdentity;
     const source = root.toString();
     const revision = recordStyleDraft(identity, source);
     await commitStyles(

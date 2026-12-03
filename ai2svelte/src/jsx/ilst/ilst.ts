@@ -15,9 +15,15 @@ import {
 import {
   documentIdentity as getSavedDocumentIdentity,
   documentSessionIdentity,
+  matchesDocumentIdentity,
 } from "./documentIdentity";
+import { namedError } from "./namedError";
 import type { DocumentSettingsSnapshot } from "../../shared/documentSettings";
-import { DOCUMENT_CHANGED_ERROR } from "../../shared/documentSettings";
+import {
+  DOCUMENT_CHANGED_ERROR,
+  SAVE_CONSENT_CANCELLED_ERROR,
+  SAVE_CONSENT_REQUIRED_ERROR,
+} from "../../shared/documentSettings";
 import { EXPORT_MANIFEST_KEY } from "../../shared/exportManifest";
 import {
   assertNotTextPreview,
@@ -144,24 +150,45 @@ export const getSettingsDocumentIdentity = () => {
   return documentSessionIdentity();
 };
 
+// `expectedIdentity` is either the settings owner ("session-N") or the saved
+// identity ("path#session-N") the Text tab uses for previews. While a language
+// preview is open the active document is its temporary copy, so the answer is
+// about the preview's original, which is never saved or prompted for again.
 export const getDocumentSaveState = (expectedIdentity: string) => {
   if (!app || !app.documents.length) return undefined;
-  assertSettingsDocument(expectedIdentity);
-  const doc = app.activeDocument;
+  const source = previewSourceDocument();
+  const doc = source || app.activeDocument;
+  if (!matchesDocumentIdentity(doc, expectedIdentity)) {
+    throwExportDocumentChanged();
+  }
+  if (!source) assertNotTextPreview();
   return {
-    identity: documentSessionIdentity(doc),
+    identity: expectedIdentity,
+    sessionIdentity: documentSessionIdentity(doc),
     name: String(doc.name),
-    saved: !!doc.saved,
+    saved: source ? true : !!doc.saved,
+    previewActive: !!source,
     fullPath: String(doc.path) ? String(doc.fullName.fsName) : "",
   };
 };
 
 function throwExportDocumentChanged() {
-  const error: Error & { name?: string } = new Error(
+  throw namedError(
+    DOCUMENT_CHANGED_ERROR,
     "The active Illustrator document changed or its settings are not ready. Refresh settings and run export again.",
   );
-  error.name = DOCUMENT_CHANGED_ERROR;
-  throw error;
+}
+
+// The original is only saved with the user's file-specific consent.
+function assertOriginalSaveAllowed(doc: Document, allowOriginalSave: boolean) {
+  if (!doc.saved && !allowOriginalSave) {
+    throw namedError(
+      SAVE_CONSENT_REQUIRED_ERROR,
+      "“" +
+        doc.name +
+        "” has unsaved changes and Save original was not authorized. Nothing was saved or exported.",
+    );
+  }
 }
 
 function assertSettingsDocument(expectedIdentity?: string) {
@@ -349,6 +376,7 @@ export const runAi2Svelte = (
   settings: Record<string, unknown>,
   expectedIdentity?: string,
   expectedSettingsIdentity?: string,
+  allowOriginalSave = false,
 ) => {
   if (app) {
     assertNotTextPreview();
@@ -356,6 +384,8 @@ export const runAi2Svelte = (
     if (expectedIdentity && getSavedDocumentIdentity() !== expectedIdentity) {
       throwExportDocumentChanged();
     }
+    // the engine saves an unsaved original itself after a successful export
+    assertOriginalSaveAllowed(app.activeDocument, allowOriginalSave);
     return main(settings);
   }
 };
@@ -393,19 +423,21 @@ export const saveAndSnapshotDocument = (
     assertSettingsDocument(expectedSettingsIdentity);
     const doc = app.activeDocument;
     const hadUnsavedEdits = !doc.saved;
-    if (hadUnsavedEdits && !allowOriginalSave) {
-      throw new Error(
-        "Save consent is required before saving the original for an export snapshot.",
-      );
-    }
+    assertOriginalSaveAllowed(doc, allowOriginalSave);
     if (hadUnsavedEdits) {
-      doc.save();
-      if (app.activeDocument !== doc || !doc.saved) {
-        const error: Error & { name?: string } = new Error(
-          "Original save was canceled. Export was not started.",
+      let failure = "";
+      try {
+        doc.save();
+      } catch (error) {
+        failure = String(error);
+      }
+      if (failure || app.activeDocument !== doc || !doc.saved) {
+        throw namedError(
+          SAVE_CONSENT_CANCELLED_ERROR,
+          "Original save was canceled or failed" +
+            (failure ? " (" + failure + ")" : "") +
+            ". Export was not started.",
         );
-        error.name = "SaveConsentCancelledError";
-        throw error;
       }
     }
     const dest = pathPrefix + doc.name;

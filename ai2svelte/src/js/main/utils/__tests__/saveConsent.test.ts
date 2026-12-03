@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { evalTS } from "../../../__mocks__/bolt";
 import { SAVE_CONSENT_CANCELLED_ERROR } from "../../../../shared/documentSettings";
 import { authorizeOriginalSave } from "../saveConsent";
+import { confirmAction } from "../confirmAction";
+
+vi.mock("../confirmAction", () => ({ confirmAction: vi.fn() }));
 
 describe("original-save consent", () => {
   beforeEach(() => {
@@ -15,17 +18,16 @@ describe("original-save consent", () => {
       saved: true,
       fullPath: "/work/map.ai",
     } as never);
-    vi.stubGlobal("confirm", vi.fn());
+    vi.mocked(confirmAction).mockResolvedValue(true);
     await expect(authorizeOriginalSave("session-a", "preview")).resolves.toBe(
       false,
     );
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(confirmAction).not.toHaveBeenCalled();
     expect(evalTS).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
   });
 
   it("requires file-specific consent and revalidates the same document after it", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    vi.mocked(confirmAction).mockResolvedValue(true);
     vi.mocked(evalTS)
       .mockResolvedValueOnce({
         identity: "session-a",
@@ -42,19 +44,21 @@ describe("original-save consent", () => {
     await expect(authorizeOriginalSave("session-a", "export")).resolves.toBe(
       true,
     );
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("map.ai"),
+    expect(confirmAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("map.ai"),
+        confirmLabel: "Save original and export",
+      }),
     );
     expect(evalTS).toHaveBeenNthCalledWith(
       1,
       "getDocumentSaveState",
       "session-a",
     );
-    vi.unstubAllGlobals();
   });
 
   it("does not authorize any save or preview copy after Cancel", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
+    vi.mocked(confirmAction).mockResolvedValue(false);
     vi.mocked(evalTS).mockResolvedValue({
       identity: "session-a",
       name: "map.ai",
@@ -65,11 +69,10 @@ describe("original-save consent", () => {
       authorizeOriginalSave("session-a", "preview"),
     ).rejects.toMatchObject({ name: SAVE_CONSENT_CANCELLED_ERROR });
     expect(evalTS).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
   });
 
   it("rejects a document switch while the confirmation is open", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    vi.mocked(confirmAction).mockResolvedValue(true);
     vi.mocked(evalTS)
       .mockResolvedValueOnce({
         identity: "session-a",
@@ -87,6 +90,5 @@ describe("original-save consent", () => {
       /changed during save confirmation/,
     );
     expect(evalTS).toHaveBeenCalledTimes(2);
-    vi.unstubAllGlobals();
   });
 });

@@ -11,6 +11,15 @@ interface XMPConstConstructor {
   OPEN_FOR_READ: string;
   OPEN_FOR_UPDATE: string;
   CLOSE_UPDATE_SAFELY: string;
+  ITERATOR_JUST_LEAF_NODES: string;
+}
+
+interface XMPIteratorInstance {
+  next(): XMPProperty | null;
+}
+
+interface XMPMetaInstance {
+  iterator(options?: string): XMPIteratorInstance;
 }
 
 interface XMPMetaConstructor {

@@ -6,6 +6,12 @@ import {
 } from "../../shared/textTranslations";
 import { getHiddenData, storeHiddenData } from "./dataOperations";
 import { documentIdentity, isDocumentOpen } from "./documentIdentity";
+import { namedError } from "./namedError";
+import {
+  DOCUMENT_CHANGED_ERROR,
+  SAVE_CONSENT_CANCELLED_ERROR,
+  SAVE_CONSENT_REQUIRED_ERROR,
+} from "../../shared/documentSettings";
 import { renderTextPreview } from "./fetchSelectors";
 
 interface Session {
@@ -272,12 +278,20 @@ export function beginTextPreview(
     );
   } catch (error) {
     if (session && !session.preview) endTextPreview();
-    throw new Error(
+    const message =
       "Could not start language preview while " +
-        progress.phase +
-        ": " +
-        String(error),
-    );
+      progress.phase +
+      ": " +
+      String(error);
+    const name = error && (error as { name?: string }).name;
+    if (
+      name === SAVE_CONSENT_REQUIRED_ERROR ||
+      name === SAVE_CONSENT_CANCELLED_ERROR ||
+      name === DOCUMENT_CHANGED_ERROR
+    ) {
+      throw namedError(name, message);
+    }
+    throw new Error(message);
   }
 }
 
@@ -301,20 +315,30 @@ function createTextPreview(
     const source = app.activeDocument;
     if (!source.saved) {
       if (!allowOriginalSave) {
-        throw new Error(
-          "Save consent is required before saving the original for a language preview.",
+        throw namedError(
+          SAVE_CONSENT_REQUIRED_ERROR,
+          "Save original was not authorized for a language preview. Nothing was saved.",
         );
       }
       if (!expectedIdentity || documentIdentity(source) !== expectedIdentity) {
-        throw new Error(
+        throw namedError(
+          DOCUMENT_CHANGED_ERROR,
           "The active document changed before the original could be saved.",
         );
       }
       progress.phase = "saving the original";
-      source.save();
-      if (!source.saved) {
-        throw new Error(
-          "Original save was canceled. No preview copy was made.",
+      let saveFailure = "";
+      try {
+        source.save();
+      } catch (error) {
+        saveFailure = String(error);
+      }
+      if (saveFailure || !source.saved) {
+        throw namedError(
+          SAVE_CONSENT_CANCELLED_ERROR,
+          "Original save was canceled or failed" +
+            (saveFailure ? " (" + saveFailure + ")" : "") +
+            ". No preview copy was made.",
         );
       }
       progress.phase = "checking the saved original";

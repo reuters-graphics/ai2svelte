@@ -7,7 +7,13 @@
     updateInProgress,
     settingsDocumentIdentity,
     documentSettingsRevision,
+    documentLoadEpoch,
+    ai2svelteInProgress,
+    lastSaved,
   } from "../stores";
+  import { confirmAction } from "../utils/confirmAction";
+  import { reconcileWrite } from "../utils/documentSettings";
+  import { fetchSettings } from "../utils/utils";
 
   // COMPONENT
   import { mount } from "svelte";
@@ -55,43 +61,45 @@
 
   let resetBusy = $state(false);
 
+  function notify(message: string) {
+    mount(Toast, { target: document.body, props: { message, duration: 4000 } });
+  }
+
   async function resetFileData() {
-    if ($updateInProgress || resetBusy || !$settingsDocumentIdentity) return;
-    const identity = $settingsDocumentIdentity;
-    const revision = $documentSettingsRevision;
-    const activeIdentity = (await evalTS("getSettingsDocumentIdentity")) as
-      string | undefined;
     if (
       $updateInProgress ||
-      identity !== $settingsDocumentIdentity ||
-      activeIdentity !== identity
+      $ai2svelteInProgress ||
+      resetBusy ||
+      !$settingsDocumentIdentity
     )
       return;
-    if (
-      !window.confirm(
-        `Reset ai2svelte settings metadata for “${identity}”? Saved CSS styles will be kept. This cannot be undone.`,
-      )
-    )
-      return;
-    if ($updateInProgress || identity !== $settingsDocumentIdentity) return;
-
     resetBusy = true;
+    const identity = $settingsDocumentIdentity;
+    const revision = $documentSettingsRevision;
+    const epoch = $documentLoadEpoch;
+    const changed = () =>
+      $updateInProgress ||
+      $documentLoadEpoch !== epoch ||
+      $settingsDocumentIdentity !== identity;
     try {
-      const currentIdentity = (await evalTS("getSettingsDocumentIdentity")) as
-        string | undefined;
-      if (
-        identity !== $settingsDocumentIdentity ||
-        currentIdentity !== identity
-      )
-        return;
+      const state = (await evalTS("getDocumentSaveState", identity)) as
+        { name: string; fullPath: string } | undefined;
+      if (!state || changed()) return;
+      const confirmed = await confirmAction({
+        title: "Reset settings",
+        message: `Reset the saved ai2svelte settings of “${state.name}”? Its saved and unsaved CSS styles are kept. This cannot be undone.`,
+        confirmLabel: "Reset settings",
+      });
+      if (!confirmed || changed()) return;
       const result = await evalTS(
         "setSettingsTransaction",
         { "ai-settings": {}, version: { version } },
         identity,
         revision,
+        state.fullPath,
       );
       if (!result || typeof result !== "object" || !("state" in result)) {
-        throw new Error("Reset metadata could not be verified.");
+        throw new Error("Reset could not be verified.");
       }
       if (result.state !== "committed") {
         if (result.state === "unchanged") await refreshSettings(true);
@@ -101,23 +109,38 @@
             : "Metadata state is unknown.",
         );
       }
-      mount(Toast, {
-        target: document.body,
-        props: {
-          message: "Settings metadata reset. Saved CSS styles were kept.",
-          duration: 4000,
-        },
+      // only the saved AI settings change; CSS and style drafts stay as they are
+      const defaults = await fetchSettings({
+        identity,
+        name: state.name,
+        openIdentities: [identity],
+        settings: {},
+        css: { styleText: "" },
+        version: {},
+        lastSaved: null,
       });
-      await refreshSettings(false);
+      const committedRevision =
+        "revision" in result ? String(result.revision) : undefined;
+      if (
+        !(await reconcileWrite({
+          identity,
+          revision: committedRevision,
+          settings: defaults.settings,
+          savedSettings: defaults.savedSettings,
+          replaceCurrent: true,
+        }))
+      ) {
+        await refreshSettings(true);
+      }
+      if ($settingsDocumentIdentity === identity) lastSaved.set("Never");
+      notify(
+        `Settings of “${state.name}” were reset. Its CSS styles were kept.`,
+      );
     } catch (error) {
-      console.error("[ai2svelte] Reset metadata failed:", error);
-      mount(Toast, {
-        target: document.body,
-        props: {
-          message: `Error resetting file data: ${error instanceof Error ? error.message : String(error)}`,
-          duration: 4000,
-        },
-      });
+      console.error("[ai2svelte] Reset failed:", error);
+      notify(
+        `Error resetting settings: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
       resetBusy = false;
     }

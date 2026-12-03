@@ -8,6 +8,7 @@
     updateInProgress,
     settingsDocumentIdentity,
     recordStyleDraft,
+    latestStyleRoot,
   } from "../../stores";
   import { stylesState } from "./stylesState.svelte";
 
@@ -38,8 +39,10 @@
     operation: boolean,
   ): Promise<void> {
     if ($updateInProgress || !$styles?.root) return;
+    const identity = $settingsDocumentIdentity;
+    const root = latestStyleRoot(identity);
+    if (!root) return;
     const shadowParam = `shadow-${shadowName}(${stylesState.shadowColor})`;
-    const root = $styles.root.clone();
 
     let rule: Rule | null =
       (root.nodes.find(
@@ -75,7 +78,6 @@
       removeIfEmpty(rule);
     }
 
-    const identity = $settingsDocumentIdentity;
     const source = root.toString();
     const revision = recordStyleDraft(identity, source);
     await commitStyles(

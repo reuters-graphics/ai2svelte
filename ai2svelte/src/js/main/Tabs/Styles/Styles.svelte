@@ -40,6 +40,9 @@
     commitStyles,
     settingsDocumentIdentity,
     recordStyleDraft,
+    flushStyleDraft,
+    styleDrafts,
+    styleDraftTick,
   } from "../../stores";
 
   // OTHER LIB IMPORTS
@@ -77,9 +80,10 @@
   let cssString: string = $derived.by(() => {
     // don't update while its fetching settings from AI
     if (!$updateInProgress) {
-      const string = $styles?.root?.toString() || "";
-
-      return string;
+      // an edit still waiting to parse is what the editor must keep showing
+      void $styleDraftTick;
+      const pending = styleDrafts[$settingsDocumentIdentity];
+      return pending?.text ?? ($styles?.root?.toString() || "");
     }
     return "";
   });
@@ -149,7 +153,13 @@
     })();
     return () => {
       if (activeHandler === detectIdentifier) activeHandler = null;
-      if (styleTimer) clearTimeout(styleTimer);
+      // Leaving the tab must not hide or lose a pending edit: parse and
+      // commit it now (it stays owned by its document if that has changed).
+      if (styleTimer) {
+        clearTimeout(styleTimer);
+        styleTimer = undefined;
+      }
+      if (styleDrafts[owner]) void flushStyleDraft(owner);
     };
   });
 

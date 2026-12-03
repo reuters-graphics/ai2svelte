@@ -24,6 +24,8 @@ import { textPreview } from "../../../utils/textPreview.svelte";
 import { logEvent } from "../../../utils/debugLog";
 import * as rasterJobs from "../../../utils/rasterJobs";
 import { refreshExportCleanup } from "../../../utils/exportCleanup";
+import { writeFile } from "../../../utils/utils";
+import { reconcileWrite } from "../../../utils/documentSettings";
 
 vi.mock("../../../../lib/cep/node", async () => ({
   fs: {
@@ -38,6 +40,15 @@ vi.mock("../../../utils/debugLog", () => ({
   logEvent: vi.fn(),
   withSnapshot: async (callback: () => unknown) => callback(),
 }));
+vi.mock("../../../utils/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/utils")>()),
+  writeFile: vi.fn(),
+}));
+vi.mock("../../../utils/documentSettings", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../../utils/documentSettings")>();
+  return { ...original, reconcileWrite: vi.fn(original.reconcileWrite) };
+});
 vi.mock("../../../utils/saveConsent", () => ({
   authorizeOriginalSave: vi.fn().mockResolvedValue(false),
 }));
@@ -261,6 +272,7 @@ describe("RunButton", () => {
         }),
         "/project/map.ai",
         "session-1",
+        false,
       );
       expect(evalTS).toHaveBeenCalledWith(
         "setSettingsTransaction",
@@ -289,6 +301,7 @@ describe("RunButton", () => {
         }),
         "/project/map.ai",
         "session-1",
+        false,
       );
     });
 
@@ -635,6 +648,220 @@ describe("RunButton", () => {
       await vi.runAllTimersAsync();
     });
 
+    describe("failure and commit policy", () => {
+      const toasts = (spy: ReturnType<typeof vi.spyOn>) =>
+        spy.mock.calls
+          .map(([, options]) => (options as any)?.props?.message as string) // eslint-disable-line @typescript-eslint/no-explicit-any
+          .filter(Boolean);
+      const wrote = (name: string) =>
+        evalTS.mock.calls.some(([fn]) => fn === name);
+      const engine = (over: Record<string, unknown> = {}) => ({
+        missingFontFamilies: ["Playfair"],
+        errors: [],
+        warnings: [],
+        rasterJobs: [],
+        ...over,
+      });
+      const host =
+        (overrides: Record<string, () => unknown> = {}) =>
+        async (fn: string) => {
+          if (overrides[fn]) return overrides[fn]();
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return {};
+          if (fn === "setSettingsTransaction")
+            return { state: "committed", revision: "rev-2" };
+          if (fn === "runAi2Svelte") return engine();
+          return true;
+        };
+
+      beforeEach(() => {
+        vi.mocked(writeFile).mockClear();
+        vi.mocked(reconcileWrite).mockClear();
+      });
+
+      it.each([
+        [
+          "engine errors",
+          { runAi2Svelte: () => engine({ errors: ["boom"] }) },
+          "boom",
+        ],
+        [
+          "an engine exception",
+          {
+            runAi2Svelte: () => {
+              throw new Error("ExtendScript crashed");
+            },
+          },
+          "ExtendScript crashed",
+        ],
+        [
+          "a failed document read before the engine",
+          {
+            fetchExportDocument: () => {
+              throw new Error("host down");
+            },
+          },
+          "host down",
+        ],
+        [
+          "a failure while finishing the image pass",
+          {
+            runAi2Svelte: () =>
+              engine({
+                rasterJobs: [
+                  { src: "a", dest: "a", format: "png24", quality: 80 },
+                ],
+              }),
+            finishAi2Svelte: () => {
+              throw new Error("progress bar failed");
+            },
+          },
+          "progress bar failed",
+        ],
+      ])(
+        "%s: explains the failure, keeps saved metadata and writes nothing",
+        async (_name, overrides, reason) => {
+          const mountSpy = vi.spyOn(Svelte, "mount");
+          const jobSpy = vi
+            .spyOn(rasterJobs, "processRasterJobs")
+            .mockResolvedValue({
+              failed: [],
+              converted: 1,
+              dropped: 0,
+              keptAsPng: 0,
+              outputFiles: [],
+            });
+          evalTS.mockImplementation(host(overrides));
+          render(RunButton);
+          await user.click(screen.getByRole("button"));
+          await vi.runAllTimersAsync();
+
+          const message = toasts(mountSpy).find((m) => m.includes(reason));
+          expect(message).toMatch(
+            /previously saved ai2svelte settings and styles were kept/,
+          );
+          expect(message).toMatch(/unsaved draft/);
+          expect(message).toMatch(/were not removed/);
+          expect(message).not.toMatch(/rolled back|restored|reverted/i);
+          expect(wrote("setSettingsTransaction")).toBe(false);
+          expect(writeFile).not.toHaveBeenCalled();
+          expect(get(triggerWave)).toBeNull();
+          jobSpy.mockRestore();
+        },
+      );
+
+      it("an image pass that throws keeps the saved tuple and shows the shared message", async () => {
+        const mountSpy = vi.spyOn(Svelte, "mount");
+        const jobSpy = vi
+          .spyOn(rasterJobs, "processRasterJobs")
+          .mockRejectedValue(new Error("decoder crashed"));
+        evalTS.mockImplementation(host());
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(
+          toasts(mountSpy).find((m) => m.includes("decoder crashed")),
+        ).toMatch(
+          /older|previously saved ai2svelte settings and styles were kept/,
+        );
+        expect(wrote("setSettingsTransaction")).toBe(false);
+        expect(writeFile).not.toHaveBeenCalled();
+        jobSpy.mockRestore();
+      });
+
+      it("an unfinished image job keeps the saved tuple, the draft and the preferences", async () => {
+        const mountSpy = vi.spyOn(Svelte, "mount");
+        const jobSpy = vi
+          .spyOn(rasterJobs, "processRasterJobs")
+          .mockResolvedValue({
+            failed: [
+              { src: "a.png", dest: "a.webp", format: "webp", quality: 80 },
+            ],
+            converted: 0,
+            dropped: 0,
+            keptAsPng: 0,
+            outputFiles: [],
+          } as never);
+        evalTS.mockImplementation(host());
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(
+          toasts(mountSpy).find((m) =>
+            m.includes("image job(s) did not finish"),
+          ),
+        ).toMatch(/unsaved draft/);
+        expect(wrote("setSettingsTransaction")).toBe(false);
+        expect(writeFile).not.toHaveBeenCalled();
+        expect(get(triggerWave)).toBeNull();
+        jobSpy.mockRestore();
+      });
+
+      it("warnings and a usable fallback still count as success and commit", async () => {
+        const jobSpy = vi
+          .spyOn(rasterJobs, "processRasterJobs")
+          .mockResolvedValue({
+            failed: [],
+            converted: 0,
+            dropped: 0,
+            keptAsPng: 2,
+            outputFiles: [],
+          });
+        evalTS.mockImplementation(
+          host({
+            runAi2Svelte: () => engine({ warnings: ["font substituted"] }),
+          }),
+        );
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(wrote("setSettingsTransaction")).toBe(true);
+        expect(writeFile).toHaveBeenCalledTimes(1);
+        expect(get(triggerWave)).not.toBeNull();
+        jobSpy.mockRestore();
+      });
+
+      it("does not touch font preferences when the metadata commit fails", async () => {
+        const mountSpy = vi.spyOn(Svelte, "mount");
+        evalTS.mockImplementation(
+          host({
+            setSettingsTransaction: () => ({
+              state: "unchanged",
+              reason: "external edit",
+            }),
+          }),
+        );
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(writeFile).not.toHaveBeenCalled();
+        expect(
+          toasts(mountSpy).find((m) => m.includes("external edit")),
+        ).toMatch(/draft remains/);
+        expect(get(triggerWave)).toBeNull();
+      });
+
+      it("records the commit for its own document when another is active by then", async () => {
+        evalTS.mockImplementation(
+          host({
+            setSettingsTransaction: () => {
+              settingsDocumentIdentity.set("session-2");
+              return { state: "committed", revision: "rev-2" };
+            },
+          }),
+        );
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(reconcileWrite).toHaveBeenCalledWith(
+          expect.objectContaining({ identity: "session-1", revision: "rev-2" }),
+        );
+        // B stays active and untouched: no reload was forced
+        expect(get(settingsDocumentIdentity)).toBe("session-2");
+        settingsDocumentIdentity.set("session-1");
+      });
+    });
+
     it("shows an error toast when evalTS rejects", async () => {
       // Spy on Svelte's mount so we can verify RunButton called it with the
       // correct Toast component and error message, without relying on whether
@@ -650,7 +877,9 @@ describe("RunButton", () => {
         expect.any(Function),
         expect.objectContaining({
           props: expect.objectContaining({
-            message: expect.stringMatching(/Error running ai2svelte/),
+            message: expect.stringMatching(
+              /ExtendScript crashed[\s\S]*previously saved ai2svelte settings and styles were kept[\s\S]*unsaved draft/,
+            ),
           }),
         }),
       );
@@ -675,7 +904,7 @@ describe("RunButton", () => {
         "setSettingsTransaction",
         expect.objectContaining({ "ai-settings": expect.any(Object) }),
         "session-1",
-        "",
+        expect.any(String),
         "/project/map.ai",
       );
     });

@@ -7,17 +7,18 @@
   import {
     commitStyles,
     recordStyleDraft,
+    latestStyleRoot,
     settingsDocumentIdentity,
     updateInProgress,
   } from "../../stores";
-  import type { Root } from "postcss";
 
   let { styles = $bindable() } = $props();
 
   async function removeSelector(selector: string) {
     if ($updateInProgress || !styles?.root) return;
     const identity = $settingsDocumentIdentity;
-    const root = styles.root.clone() as Root;
+    const root = latestStyleRoot(identity);
+    if (!root) return;
     root.walkRules((rule) => {
       if (rule.selector === selector) rule.remove();
     });

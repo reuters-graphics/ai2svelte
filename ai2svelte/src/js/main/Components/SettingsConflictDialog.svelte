@@ -1,52 +1,68 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Dialog from "./Dialog.svelte";
 
+  type Choice = "keep" | "saved" | "cancel";
   let {
     name,
     onChoice,
   }: {
     name: string;
-    onChoice: (choice: "keep" | "saved" | "cancel") => void;
+    onChoice: (choice: Choice) => void;
   } = $props();
-  let dialog: HTMLDialogElement | undefined = $state();
+  let element = $state<HTMLDialogElement>();
+  let settled = false;
+
+  // Every way out (button, Escape, close, teardown) settles exactly once, so
+  // the loader that awaits the choice is never left blocked.
+  function settle(choice: Choice) {
+    if (settled) return;
+    settled = true;
+    onChoice(choice);
+  }
 
   onMount(() => {
-    if (dialog?.showModal) dialog.showModal();
-    else dialog?.setAttribute("open", "");
-    return () => dialog?.close();
+    if (element?.showModal) element.showModal();
+    else element?.setAttribute("open", "");
+    return () => settle("cancel");
   });
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="settings-conflict-title">
-  <h2 id="settings-conflict-title">Saved settings changed</h2>
+<Dialog
+  title="Saved settings changed"
+  titleId="settings-conflict-title"
+  bind:element
+  onclose={() => settle("cancel")}
+  oncancel={() => settle("cancel")}
+>
   <p>
     Another writer changed the saved settings or styles for “{name}” after this
     draft was loaded. Keep both versions until you choose how to continue.
   </p>
-  <div class="actions">
-    <button onclick={() => onChoice("keep")}>Keep draft</button>
-    <button onclick={() => onChoice("saved")}>Use saved settings</button>
-    <button onclick={() => onChoice("cancel")}>Cancel</button>
-  </div>
-</dialog>
-
-<style>
-  dialog {
-    max-width: 24rem;
-    color: var(--color-text);
-    background: var(--color-secondary);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-  }
-
-  dialog::backdrop {
-    background: #0008;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
-  }
-</style>
+  {#snippet actions()}
+    <button
+      class="dialog-button"
+      type="button"
+      onclick={() => {
+        settle("cancel");
+        element?.close();
+      }}>Cancel</button
+    >
+    <button
+      class="dialog-button"
+      type="button"
+      onclick={() => {
+        settle("saved");
+        element?.close();
+      }}>Use saved settings</button
+    >
+    <button
+      class="dialog-button primary"
+      type="button"
+      onclick={() => {
+        settle("keep");
+        element?.close();
+      }}>Keep draft</button
+    >
+  {/snippet}
+</Dialog>

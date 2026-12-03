@@ -9,7 +9,10 @@
     documentSettingsRevision,
     updateInProgress,
     ai2svelteInProgress,
+    documentLoadEpoch,
+    flushStyleDraft,
   } from "../../stores";
+  import { reconcileWrite } from "../../utils/documentSettings";
   import { isDocumentChangedError } from "../../../../shared/documentSettings";
   import { evalTS, openLinkInBrowser } from "../../../lib/utils/bolt";
   import { saveSettings, tooltipSettings } from "../../utils/utils";
@@ -32,6 +35,88 @@
     refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
   } = $props();
   let aiDialog: AiAssistantDialog | undefined = $state();
+
+  function notify(message: string) {
+    mount(Toast, { target: document.body, props: { message, duration: 4000 } });
+  }
+
+  async function exportTemplate() {
+    if (!window.cep) return;
+    if ($updateInProgress || $ai2svelteInProgress) return;
+    const expectedIdentity = $settingsDocumentIdentity;
+    if (!expectedIdentity) return;
+    if (!(await flushStyleDraft(expectedIdentity))) {
+      notify(
+        "Fix the CSS error in the Styles tab before exporting a template.",
+      );
+      return;
+    }
+    if ($updateInProgress || $settingsDocumentIdentity !== expectedIdentity) {
+      return;
+    }
+    // Frozen at click time: the host reads below must never decide whose
+    // settings are written.
+    const revision = $documentSettingsRevision;
+    const epoch = $documentLoadEpoch;
+    const frozenSettings = { ...$settingsObject };
+    const frozenStyleText = $styles?.root?.toString() ?? "";
+    const docInfo = (await evalTS("fetchTextTranslationDocument")) as
+      { path?: string } | undefined;
+    let activeIdentity: string | undefined;
+    try {
+      activeIdentity = (await evalTS("getSettingsDocumentIdentity")) as
+        string | undefined;
+    } catch (error) {
+      console.error("[ai2svelte] could not confirm the document:", error);
+    }
+    if (
+      $updateInProgress ||
+      $documentLoadEpoch !== epoch ||
+      $settingsDocumentIdentity !== expectedIdentity ||
+      $documentSettingsRevision !== revision ||
+      activeIdentity !== expectedIdentity
+    ) {
+      notify(
+        "The document changed while the template was being prepared. Nothing was saved or exported.",
+      );
+      await refreshSettings(true);
+      return;
+    }
+    const saved = await saveSettings(
+      frozenSettings,
+      { styleText: frozenStyleText },
+      version,
+      expectedIdentity,
+      revision,
+      docInfo?.path,
+    );
+    if (saved.state !== "committed") {
+      notify(
+        `Settings were not saved (${saved.state}): ${saved.reason ?? "metadata state could not be verified"}`,
+      );
+      await refreshSettings(true);
+      return;
+    }
+    if (
+      !(await reconcileWrite({
+        identity: expectedIdentity,
+        revision: saved.revision,
+        settings: frozenSettings,
+        styleText: frozenStyleText,
+      }))
+    ) {
+      await refreshSettings(true);
+    }
+    try {
+      await evalTS("exportAsTemplate", expectedIdentity);
+    } catch (error) {
+      console.error("[ai2svelte] exportAsTemplate failed:", error);
+      notify(
+        `Error exporting template: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      if (isDocumentChangedError(error)) await refreshSettings(true);
+    }
+  }
 
   $effect(() => {
     if (updateStatus.checked) return;
@@ -60,47 +145,7 @@
     <button
       class="cta-button"
       disabled={$updateInProgress || $ai2svelteInProgress}
-      onclick={async () => {
-        if (window.cep) {
-          if ($updateInProgress || $ai2svelteInProgress) return;
-          const expectedIdentity = $settingsDocumentIdentity;
-          const revision = $documentSettingsRevision;
-          const docInfo = (await evalTS("fetchTextTranslationDocument")) as
-            { path?: string } | undefined;
-          const saved = await saveSettings(
-            $settingsObject,
-            { styleText: $styles?.root?.toString() },
-            version,
-            expectedIdentity,
-            revision,
-            docInfo?.path,
-          );
-          if (saved.state !== "committed") {
-            mount(Toast, {
-              target: document.body,
-              props: {
-                message: `Settings were not saved (${saved.state}): ${saved.reason ?? "metadata state could not be verified"}`,
-                duration: 4000,
-              },
-            });
-            await refreshSettings(true);
-            return;
-          }
-          try {
-            await evalTS("exportAsTemplate", expectedIdentity);
-          } catch (error) {
-            console.error("[ai2svelte] exportAsTemplate failed:", error);
-            mount(Toast, {
-              target: document.body,
-              props: {
-                message: `Error exporting template: ${error instanceof Error ? error.message : String(error)}`,
-                duration: 4000,
-              },
-            });
-            if (isDocumentChangedError(error)) await refreshSettings(true);
-          }
-        }
-      }}
+      onclick={exportTemplate}
       use:tooltip={{
         ...tooltipSettings,
         content: "Export as a reusable template",

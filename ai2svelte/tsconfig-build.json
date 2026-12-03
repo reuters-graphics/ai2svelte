@@ -6,5 +6,5 @@
       "@esTypes/*": ["./src/js/lib/cep/es-types"]
     }
   },
-  "exclude": ["./src/jsx", "./src/**/__tests__/**"]
+  "exclude": ["./src/jsx", "./src/**/*.native.test.ts"]
 }

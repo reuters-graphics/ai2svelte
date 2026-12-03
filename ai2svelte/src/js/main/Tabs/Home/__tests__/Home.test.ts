@@ -7,6 +7,9 @@ import { evalTS } from "../../../../__mocks__/bolt";
 import {
   ai2svelteInProgress,
   settingsDocumentIdentity,
+  settingsObject,
+  documentSettingsRevision,
+  documentLoadEpoch,
   styles,
   updateInProgress,
 } from "../../../stores";
@@ -22,10 +25,18 @@ beforeEach(async () => {
   ai2svelteInProgress.set(false);
   updateInProgress.set(false);
   styles.set(await postcss().process("", { from: undefined }));
-  evalTS.mockImplementation(async (fn: string) =>
-    fn === "setSettingsTransaction" ? { state: "committed" } : true,
-  );
+  settingsObject.set({ output: "one-file" });
+  documentSettingsRevision.set("");
+  evalTS.mockImplementation(hostAnswers());
 });
+
+const hostAnswers = () => async (fn: string) => {
+  if (fn === "setSettingsTransaction")
+    return { state: "committed", revision: "revision-2" };
+  if (fn === "getSettingsDocumentIdentity") return "session-1";
+  if (fn === "fetchTextTranslationDocument") return { path: "/work/map.ai" };
+  return true;
+};
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -60,16 +71,71 @@ describe("Home template export document protection", () => {
       }),
       "session-1",
       "",
-      undefined,
+      "/work/map.ai",
     );
     expect(evalTS).toHaveBeenCalledWith("exportAsTemplate", "session-1");
   });
 
+  it("writes the settings frozen at click time, not whatever is global after the host awaits", async () => {
+    let release: (id: string) => void = () => undefined;
+    evalTS.mockImplementation(async (fn: string, ...rest: unknown[]) =>
+      fn === "getSettingsDocumentIdentity"
+        ? new Promise((resolve) => (release = resolve))
+        : hostAnswers()(fn, ...rest),
+    );
+    render(Home);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Export as template" }),
+    );
+    await vi.waitFor(() =>
+      expect(evalTS).toHaveBeenCalledWith("getSettingsDocumentIdentity"),
+    );
+    settingsObject.set({ output: "edited-after-click" });
+    release("session-1");
+    await vi.waitFor(() =>
+      expect(evalTS).toHaveBeenCalledWith("exportAsTemplate", "session-1"),
+    );
+    const write = evalTS.mock.calls.find(
+      ([fn]) => fn === "setSettingsTransaction",
+    )!;
+    expect(write[1]["ai-settings"]).toEqual({ output: "one-file" });
+  });
+
+  it("persists nothing when the UI switched to B and native switched back to A before the host answered", async () => {
+    let release: (id: string) => void = () => undefined;
+    evalTS.mockImplementation(async (fn: string, ...rest: unknown[]) =>
+      fn === "getSettingsDocumentIdentity"
+        ? new Promise((resolve) => (release = resolve))
+        : hostAnswers()(fn, ...rest),
+    );
+    const refreshSettings = vi.fn();
+    render(Home, { refreshSettings });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Export as template" }),
+    );
+    await vi.waitFor(() =>
+      expect(evalTS).toHaveBeenCalledWith("getSettingsDocumentIdentity"),
+    );
+    // UI loads B (its draft is now global) and then A again
+    settingsDocumentIdentity.set("session-2");
+    settingsObject.set({ output: "document-b-draft" });
+    documentLoadEpoch.update((n) => n + 1);
+    settingsDocumentIdentity.set("session-1");
+    documentLoadEpoch.update((n) => n + 1);
+    release("session-1");
+    await vi.waitFor(() => expect(refreshSettings).toHaveBeenCalledWith(true));
+    expect(
+      evalTS.mock.calls.some(([fn]) => fn === "setSettingsTransaction"),
+    ).toBe(false);
+    expect(evalTS.mock.calls.some(([fn]) => fn === "exportAsTemplate")).toBe(
+      false,
+    );
+  });
+
   it("preserves drafts when the document changes before the template command", async () => {
-    evalTS.mockImplementation(async (fn: string) => {
-      if (fn === "exportAsTemplate")
-        throw { name: "DocumentChangedError", message: "Document changed" };
-      return true;
+    evalTS.mockImplementation(async (fn: string, ...rest: unknown[]) => {
+      if (fn !== "exportAsTemplate") return hostAnswers()(fn, ...rest);
+      throw { name: "DocumentChangedError", message: "Document changed" };
     });
     const refreshSettings = vi.fn();
     render(Home, { refreshSettings });

@@ -76,6 +76,12 @@ export async function fetchNewImageURL(): Promise<string | undefined> {
   }
 }
 
+export type SaveResult = {
+  state: "unchanged" | "committed" | "unknown";
+  reason?: string;
+  revision?: string;
+};
+
 export async function saveSettings(
   aiSettings: SettingsObject,
   styleSettings: { styleText?: string },
@@ -84,7 +90,7 @@ export async function saveSettings(
   expectedRevision?: string,
   expectedSavedPath?: string,
   manifest?: ExportManifest | null,
-): Promise<{ state: "unchanged" | "committed" | "unknown"; reason?: string }> {
+): Promise<SaveResult> {
   if (!window.cep) return { state: "committed" };
   const values: Record<string, unknown> = {
     "ai-settings": aiSettings,
@@ -114,10 +120,7 @@ export async function saveSettings(
     "state" in result &&
     ["unchanged", "committed", "unknown"].includes(String(result.state))
   ) {
-    return result as {
-      state: "unchanged" | "committed" | "unknown";
-      reason?: string;
-    };
+    return result as SaveResult;
   }
   return {
     state: "unknown",

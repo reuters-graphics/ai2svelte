@@ -216,23 +216,28 @@ describe("tools against a fake Illustrator", () => {
           JSON.parse(
             body.slice(
               body.indexOf("A.runAi2Svelte(") + "A.runAi2Svelte(".length,
-              body.lastIndexOf(", "),
+              body.indexOf(', "id-1"'),
             ),
           ),
         );
       }
-      if (body.includes("A.setVariable(")) return true;
+      if (body.includes("A.setSettingsTransaction(")) {
+        return { state: "committed" };
+      }
       if (body.includes("A.fetchSelectedItems")) return doc.selection;
+      const { styleText, ...rest } = doc;
       return {
         name: "chart.ai",
         saved: true,
         identity: "id-1",
+        sessionIdentity: "session-1",
+        revision: "[null,null,null,null]",
         path: "/x/chart.ai",
         translations: {},
         aiSettings: {},
-        styleText: "",
+        css: styleText === undefined ? {} : { styleText },
         manifest: {},
-        ...doc,
+        ...rest,
       };
     };
     return { run, calls };
@@ -299,7 +304,7 @@ describe("tools against a fake Illustrator", () => {
       exportDocument(run, { addStyles: "#a { @include shadow-gouda(red); }" }),
     ).rejects.toThrow(/nothing was exported[\s\S]*hex colour/);
     expect(calls.some((c) => c.includes("runAi2Svelte"))).toBe(false);
-    expect(calls.some((c) => c.includes("setVariable"))).toBe(false);
+    expect(calls.some((c) => c.includes("setSettingsTransaction"))).toBe(false);
   });
 
   it("refuses addStyles together with styleText", async () => {
