@@ -77,6 +77,13 @@ describe("root preview lifecycle", () => {
       if (name === "getSettingsDocumentIdentity") return "source";
       if (name === "getActiveDocumentsNames") return ["source.ai"];
       if (name === "getActiveDocumentIdentity") return active.sourceIdentity;
+      if (name === "getDocumentSaveState")
+        return {
+          identity: active.sourceIdentity,
+          name: "source.ai",
+          saved: true,
+          fullPath: "/source.ai",
+        };
       if (name === "fetchDocSelectors")
         return {
           groups: [

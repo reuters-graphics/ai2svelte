@@ -22,7 +22,9 @@ beforeEach(async () => {
   ai2svelteInProgress.set(false);
   updateInProgress.set(false);
   styles.set(await postcss().process("", { from: undefined }));
-  evalTS.mockResolvedValue(true);
+  evalTS.mockImplementation(async (fn: string) =>
+    fn === "setSettingsTransaction" ? { state: "committed" } : true,
+  );
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -49,10 +51,16 @@ describe("Home template export document protection", () => {
     );
 
     expect(evalTS).toHaveBeenCalledWith(
-      "setVariable",
-      "ai-settings",
-      expect.any(Object),
+      "setSettingsTransaction",
+      expect.objectContaining({
+        "ai-settings": expect.any(Object),
+        "css-settings": expect.any(Object),
+        version: expect.any(Object),
+        lastSaved: expect.any(Object),
+      }),
       "session-1",
+      "",
+      undefined,
     );
     expect(evalTS).toHaveBeenCalledWith("exportAsTemplate", "session-1");
   });

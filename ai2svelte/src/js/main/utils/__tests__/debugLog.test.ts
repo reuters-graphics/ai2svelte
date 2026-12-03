@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as realFs from "node:fs";
 import * as realPath from "node:path";
-import os from "node:os";
 
 // outside CEP lib/cep/node exports empty objects; give debugLog real Node modules
 vi.mock("../../../lib/cep/node", () => ({ fs: realFs, path: realPath }));
@@ -26,7 +25,9 @@ function readLines(dir: string) {
 }
 
 beforeEach(() => {
-  tmp = realFs.mkdtempSync(realPath.join(os.tmpdir(), "debuglog-"));
+  tmp = realFs.mkdtempSync(
+    realPath.join(process.cwd(), `.debuglog-test-${process.pid}-`),
+  );
   vi.stubGlobal("cep", {});
 });
 
@@ -161,6 +162,7 @@ describe("debugLog", () => {
       "saveAndSnapshotDocument",
       expect.any(String),
       "session-1",
+      false,
     );
     expect(run).not.toHaveBeenCalled();
   });
@@ -289,7 +291,9 @@ describe("debugLog", () => {
     });
     expect(findDebugData("/work/none.ai")).toBeNull();
 
-    const out = realFs.mkdtempSync(realPath.join(os.tmpdir(), "debugout-"));
+    const out = realFs.mkdtempSync(
+      realPath.join(process.cwd(), ".debugout-test-"),
+    );
     const dest = exportDebugReport(out, data!);
     expect(realFs.readdirSync(realPath.join(dest, "sessions")).sort()).toEqual([
       "a.jsonl",

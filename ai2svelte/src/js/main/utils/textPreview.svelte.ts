@@ -1,5 +1,6 @@
 import { evalTS } from "../../lib/utils/bolt";
 import type { TextPreviewStatus } from "../../../shared/textPreview";
+import { authorizeOriginalSave } from "./saveConsent";
 
 export const textPreview = $state({
   active: false,
@@ -61,7 +62,10 @@ export async function selectPreviewLanguage(
   textPreview.busy = true;
   textPreview.error = "";
   try {
-    commit(await evalTS("beginTextPreview", identity, language));
+    const allowOriginalSave = await authorizeOriginalSave(identity, "preview");
+    commit(
+      await evalTS("beginTextPreview", identity, language, allowOriginalSave),
+    );
     return true;
   } catch (error) {
     report(error);

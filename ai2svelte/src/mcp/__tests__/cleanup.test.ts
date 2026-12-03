@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,7 +32,7 @@ const rel = {
 const abs = (r: string) => path.resolve(path.dirname(docPath), r);
 
 beforeEach(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-")));
+  root = fs.mkdtempSync(path.join(process.cwd(), ".cleanup-test-"));
   docPath = path.join(root, "project-files", "doc.ai");
   const images = path.join(root, "src/statics/images/graphics");
   fs.mkdirSync(path.dirname(docPath), { recursive: true });

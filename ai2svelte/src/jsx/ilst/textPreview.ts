@@ -257,10 +257,19 @@ export function getTextPreviewStatus(): TextPreviewStatus {
   return current.status;
 }
 
-export function beginTextPreview(expectedIdentity: string, language: string) {
+export function beginTextPreview(
+  expectedIdentity: string,
+  language: string,
+  allowOriginalSave = false,
+) {
   const progress = { phase: "checking preview ownership" };
   try {
-    return createTextPreview(expectedIdentity, language, progress);
+    return createTextPreview(
+      expectedIdentity,
+      language,
+      allowOriginalSave,
+      progress,
+    );
   } catch (error) {
     if (session && !session.preview) endTextPreview();
     throw new Error(
@@ -275,6 +284,7 @@ export function beginTextPreview(expectedIdentity: string, language: string) {
 function createTextPreview(
   expectedIdentity: string,
   language: string,
+  allowOriginalSave: boolean,
   progress: { phase: string },
 ) {
   if (session) {
@@ -289,18 +299,24 @@ function createTextPreview(
     assertNotTextPreview();
     progress.phase = "checking the saved original";
     const source = app.activeDocument;
-    if (
-      expectedIdentity &&
-      documentIdentity(source) === expectedIdentity &&
-      !source.saved &&
-      String(source.name).toLowerCase().slice(-3) === ".ai"
-    ) {
-      // The preview is copied from the file on disk, so save pending edits.
+    if (!source.saved) {
+      if (!allowOriginalSave) {
+        throw new Error(
+          "Save consent is required before saving the original for a language preview.",
+        );
+      }
+      if (!expectedIdentity || documentIdentity(source) !== expectedIdentity) {
+        throw new Error(
+          "The active document changed before the original could be saved.",
+        );
+      }
       progress.phase = "saving the original";
-      const saveOptions = new IllustratorSaveOptions();
-      // @ts-expect-error -- types-for-adobe wrongly declares pdfCompatible static; it is an instance property
-      saveOptions.pdfCompatible = false;
-      source.saveAs(new File(source.fullName.fsName), saveOptions);
+      source.save();
+      if (!source.saved) {
+        throw new Error(
+          "Original save was canceled. No preview copy was made.",
+        );
+      }
       progress.phase = "checking the saved original";
     }
     if (

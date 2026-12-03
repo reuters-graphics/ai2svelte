@@ -5,6 +5,8 @@
     savedStyles,
     styles,
     updateInProgress,
+    settingsDocumentIdentity,
+    documentSettingsRevision,
   } from "../stores";
 
   // COMPONENT
@@ -18,6 +20,11 @@
 
   // LIB IMPORTS
   import { diffLines } from "diff";
+  let {
+    refreshSettings = () => Promise.resolve(),
+  }: {
+    refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
+  } = $props();
 
   type ComparisonRow = {
     value: string;
@@ -46,9 +53,64 @@
 
   let activeTab = $state("Settings");
 
-  function resetFileData() {
-    const onError = (label: string) => (error: unknown) => {
-      console.error(`[ai2svelte] ${label} failed:`, error);
+  let resetBusy = $state(false);
+
+  async function resetFileData() {
+    if ($updateInProgress || resetBusy || !$settingsDocumentIdentity) return;
+    const identity = $settingsDocumentIdentity;
+    const revision = $documentSettingsRevision;
+    const activeIdentity = (await evalTS("getSettingsDocumentIdentity")) as
+      string | undefined;
+    if (
+      $updateInProgress ||
+      identity !== $settingsDocumentIdentity ||
+      activeIdentity !== identity
+    )
+      return;
+    if (
+      !window.confirm(
+        `Reset ai2svelte settings metadata for “${identity}”? Saved CSS styles will be kept. This cannot be undone.`,
+      )
+    )
+      return;
+    if ($updateInProgress || identity !== $settingsDocumentIdentity) return;
+
+    resetBusy = true;
+    try {
+      const currentIdentity = (await evalTS("getSettingsDocumentIdentity")) as
+        string | undefined;
+      if (
+        identity !== $settingsDocumentIdentity ||
+        currentIdentity !== identity
+      )
+        return;
+      const result = await evalTS(
+        "setSettingsTransaction",
+        { "ai-settings": {}, version: { version } },
+        identity,
+        revision,
+      );
+      if (!result || typeof result !== "object" || !("state" in result)) {
+        throw new Error("Reset metadata could not be verified.");
+      }
+      if (result.state !== "committed") {
+        if (result.state === "unchanged") await refreshSettings(true);
+        throw new Error(
+          "reason" in result
+            ? String(result.reason)
+            : "Metadata state is unknown.",
+        );
+      }
+      mount(Toast, {
+        target: document.body,
+        props: {
+          message: "Settings metadata reset. Saved CSS styles were kept.",
+          duration: 4000,
+        },
+      });
+      await refreshSettings(false);
+    } catch (error) {
+      console.error("[ai2svelte] Reset metadata failed:", error);
       mount(Toast, {
         target: document.body,
         props: {
@@ -56,14 +118,9 @@
           duration: 4000,
         },
       });
-    };
-    evalTS("setVariable", "ai-settings", {}).catch(
-      onError("setVariable ai-settings"),
-    );
-    evalTS("setVariable", "version", { version: version }).catch(
-      onError("setVariable version"),
-    );
-    alert("File data has been reset. Rerun ai2svelte to save changes.");
+    } finally {
+      resetBusy = false;
+    }
   }
 
   let settingsDiff = $derived.by((): ComparisonRow[] => {
@@ -171,7 +228,10 @@
     </p>
   </div>
   <div id="reset-metadata">
-    <button onclick={resetFileData}>Reset file metadata</button>
+    <button
+      disabled={$updateInProgress || resetBusy || !$settingsDocumentIdentity}
+      onclick={resetFileData}>Reset file metadata</button
+    >
   </div>
 </div>
 

@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
+import { undo, redo } from "@codemirror/commands";
+import { EditorView } from "@codemirror/view";
+import { Transaction } from "@codemirror/state";
 import CMTextArea from "../CMTextArea.svelte";
 
 const emptyRectList = Object.assign(new Array<DOMRect>(), {
@@ -28,5 +31,78 @@ describe("CMTextArea", () => {
     await user.type(container.querySelector(".cm-content")!, "namespace");
 
     expect(await screen.findByText(/Default: g-/)).toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    "replaces the full editor and history when the document changes (focus retained: %s)",
+    async (retainFocus) => {
+      const updates: string[] = [];
+      const rendered = render(CMTextArea, {
+        textValue: "settings-a",
+        ownerKey: "document-a",
+        type: "yaml",
+        onUpdate: (value: string) => updates.push(value),
+      });
+      const oldEditor = rendered.container.querySelector(".cm-editor")!;
+      const oldView = EditorView.findFromDOM(oldEditor as HTMLElement)!;
+      if (!retainFocus) oldView.contentDOM.blur();
+
+      await rendered.rerender({
+        textValue: "settings-b",
+        ownerKey: "document-b",
+        type: "yaml",
+        onUpdate: (value: string) => updates.push(value),
+      });
+
+      let newView: EditorView | null = null;
+      await waitFor(() => {
+        const editor = rendered.container.querySelector(".cm-editor");
+        newView = editor ? EditorView.findFromDOM(editor as HTMLElement) : null;
+        expect(newView?.state.doc.toString()).toBe("settings-b");
+      });
+      expect(undo(newView!)).toBe(false);
+      expect(newView!.state.doc.toString()).toBe("settings-b");
+
+      newView!.dispatch({
+        changes: { from: newView!.state.doc.length, insert: "-edited" },
+        annotations: Transaction.userEvent.of("input.type"),
+      });
+      expect(updates.at(-1)).toBe("settings-b-edited");
+
+      const count = updates.length;
+      try {
+        oldView.dispatch({
+          changes: { from: oldView.state.doc.length, insert: "-late" },
+          annotations: Transaction.userEvent.of("input.type"),
+        });
+      } catch {
+        // Destroyed views may reject dispatch; neither path may call A's handler.
+      }
+      expect(updates).toHaveLength(count);
+    },
+  );
+
+  it("propagates ordinary same-document undo and redo edits", async () => {
+    const update = vi.fn();
+    const { container } = render(CMTextArea, {
+      textValue: "before",
+      ownerKey: "same-document",
+      type: "yaml",
+      onUpdate: update,
+    });
+    const view = EditorView.findFromDOM(
+      container.querySelector(".cm-editor") as HTMLElement,
+    )!;
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert: "-edit" },
+      annotations: Transaction.userEvent.of("input.type"),
+    });
+    expect(update).toHaveBeenLastCalledWith("before-edit");
+
+    expect(undo(view)).toBe(true);
+    expect(update).toHaveBeenLastCalledWith("before");
+
+    expect(redo(view)).toBe(true);
+    expect(update).toHaveBeenLastCalledWith("before-edit");
   });
 });

@@ -5,6 +5,7 @@
   let {
     name = "",
     active,
+    disabled = false,
     onRemove = $bindable(),
     onClick = $bindable(),
   } = $props();
@@ -12,9 +13,11 @@
 
 <button
   class="pill {active ? 'active' : ''}"
+  {disabled}
   transition:fly={{ duration: 400, y: 20, easing: backInOut }}
   onclick={(e) => {
     e.preventDefault();
+    if (disabled) return;
     e.stopPropagation();
 
     // Check if the click was on the SVG (remove action)

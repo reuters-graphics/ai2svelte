@@ -38,6 +38,9 @@ vi.mock("../../../utils/debugLog", () => ({
   logEvent: vi.fn(),
   withSnapshot: async (callback: () => unknown) => callback(),
 }));
+vi.mock("../../../utils/saveConsent", () => ({
+  authorizeOriginalSave: vi.fn().mockResolvedValue(false),
+}));
 
 // RunButton calls evalTS only when window.cep is truthy.
 // These tests stub window.cep to a minimal object so the CEP-path runs with
@@ -149,6 +152,7 @@ describe("RunButton", () => {
       evalTS.mockImplementation(async (fn: string) => {
         if (fn === "fetchExportDocument") return translationDocument();
         if (fn === "getExportManifest") return {};
+        if (fn === "setSettingsTransaction") return { state: "committed" };
         if (fn === "runAi2Svelte") {
           return { missingFontFamilies: [], errors: [], warnings: [] };
         }
@@ -259,10 +263,15 @@ describe("RunButton", () => {
         "session-1",
       );
       expect(evalTS).toHaveBeenCalledWith(
-        "setVariable",
-        "ai-settings",
-        expect.objectContaining({ project_name: "document-a" }),
+        "setSettingsTransaction",
+        expect.objectContaining({
+          "ai-settings": expect.objectContaining({
+            project_name: "document-a",
+          }),
+        }),
         "session-1",
+        "",
+        "/project/map.ai",
       );
       settingsObject.set(initialSettings);
     });
@@ -286,6 +295,7 @@ describe("RunButton", () => {
     it("keeps output paths returned by the latest export for cleanup", async () => {
       evalTS.mockImplementation(async (fn: string) => {
         if (fn === "fetchExportDocument") return translationDocument();
+        if (fn === "setSettingsTransaction") return { state: "committed" };
         return fn === "runAi2Svelte"
           ? {
               missingFontFamilies: [],
@@ -327,6 +337,7 @@ describe("RunButton", () => {
           return translationDocument();
         if (name === "getExportManifest")
           return { schemaVersion: 1, files: ["../output/older.svg"] };
+        if (name === "setSettingsTransaction") return { state: "committed" };
         return name === "runAi2Svelte"
           ? {
               missingFontFamilies: [],
@@ -351,24 +362,28 @@ describe("RunButton", () => {
         "/output/fallback.png",
       ]);
       expect(evalTS).toHaveBeenCalledWith(
-        "setExportManifest",
+        "setSettingsTransaction",
+        expect.objectContaining({
+          "ai2svelte-export-manifest": {
+            schemaVersion: 1,
+            files: [
+              "../output/older.svg",
+              "../output/current.svelte",
+              "../output/real.png",
+              "../output/asset.webp",
+              "../output/fallback.png",
+            ],
+            lastRunFiles: [
+              "../output/current.svelte",
+              "../output/real.png",
+              "../output/asset.webp",
+              "../output/fallback.png",
+            ],
+          },
+        }),
+        "session-1",
+        "",
         "/project/map.ai",
-        {
-          schemaVersion: 1,
-          files: [
-            "../output/older.svg",
-            "../output/current.svelte",
-            "../output/real.png",
-            "../output/asset.webp",
-            "../output/fallback.png",
-          ],
-          lastRunFiles: [
-            "../output/current.svelte",
-            "../output/real.png",
-            "../output/asset.webp",
-            "../output/fallback.png",
-          ],
-        },
       );
       rasterSpy.mockRestore();
     });
@@ -438,6 +453,12 @@ describe("RunButton", () => {
       evalTS.mockImplementation(async (fn: string, ...args: unknown[]) => {
         if (fn === "fetchExportDocument") return translationDocument();
         if (fn === "getExportManifest") return manifest;
+        if (fn === "setSettingsTransaction") {
+          manifest = (args[0] as Record<string, typeof manifest>)[
+            "ai2svelte-export-manifest"
+          ];
+          return { state: "committed" };
+        }
         if (fn === "setExportManifest") {
           manifest = args[1] as typeof manifest;
           return true;
@@ -496,6 +517,12 @@ describe("RunButton", () => {
         )
           return translationDocument();
         if (fn === "getExportManifest") return manifest;
+        if (fn === "setSettingsTransaction") {
+          manifest = (args[0] as Record<string, typeof manifest>)[
+            "ai2svelte-export-manifest"
+          ];
+          return { state: "committed" };
+        }
         if (fn === "setExportManifest") {
           manifest = args[1] as typeof manifest;
           return true;
@@ -573,6 +600,8 @@ describe("RunButton", () => {
         if (fn === "fetchExportDocument") {
           return Promise.resolve(translationDocument());
         }
+        if (fn === "setSettingsTransaction")
+          return Promise.resolve({ state: "committed" });
         return fn === "runAi2Svelte"
           ? new Promise((resolve) => (finishExport = resolve))
           : Promise.resolve(true);
@@ -638,15 +667,16 @@ describe("RunButton", () => {
       expect(get(ai2svelteInProgress)).toBe(false);
     });
 
-    it('calls evalTS("setVariable") to persist settings after a successful run', async () => {
+    it("calls the guarded settings transaction after a successful run", async () => {
       render(RunButton);
       await user.click(screen.getByRole("button"));
       await vi.runAllTimersAsync();
       expect(evalTS).toHaveBeenCalledWith(
-        "setVariable",
-        "ai-settings",
-        expect.any(Object),
+        "setSettingsTransaction",
+        expect.objectContaining({ "ai-settings": expect.any(Object) }),
         "session-1",
+        "",
+        "/project/map.ai",
       );
     });
 
@@ -668,7 +698,8 @@ describe("RunButton", () => {
       const mountSpy = vi.spyOn(Svelte, "mount");
       evalTS.mockImplementation(async (fn: string) => {
         if (fn === "fetchExportDocument") return translationDocument();
-        if (fn === "setVariable") return false;
+        if (fn === "setSettingsTransaction")
+          return { state: "unchanged", reason: "external revision changed" };
         return { missingFontFamilies: [], errors: [], warnings: [] };
       });
       render(RunButton);
@@ -678,7 +709,7 @@ describe("RunButton", () => {
         expect.any(Function),
         expect.objectContaining({
           props: expect.objectContaining({
-            message: expect.stringMatching(/could not be saved/),
+            message: expect.stringMatching(/not saved/),
           }),
         }),
       );

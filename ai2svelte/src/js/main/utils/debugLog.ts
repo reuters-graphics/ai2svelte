@@ -7,7 +7,10 @@ import { fs, path } from "../../lib/cep/node";
 // touched inside functions, never at module load
 import { csi, evalTS } from "../../lib/utils/bolt";
 import { ns, version } from "../../../shared/shared";
-import { isDocumentChangedError } from "../../../shared/documentSettings";
+import {
+  isDocumentChangedError,
+  SAVE_CONSENT_CANCELLED_ERROR,
+} from "../../../shared/documentSettings";
 
 const MAX_SESSIONS = 5; // per .ai file with a kept snapshot, plus 5 with none
 const MAX_SNAPSHOTS = 3; // one per .ai file, so at most 3 files
@@ -244,6 +247,7 @@ export function lastSnapshot(): SnapshotData | undefined {
 export async function withSnapshot<T>(
   run: () => Promise<T>,
   expectedSettingsIdentity?: string,
+  allowOriginalSave = false,
 ): Promise<T> {
   lastSnap = undefined;
   if (window.cep) {
@@ -258,6 +262,7 @@ export async function withSnapshot<T>(
               "saveAndSnapshotDocument",
               prefix,
               expectedSettingsIdentity,
+              allowOriginalSave,
             );
       logEvent("snapshot", snap);
       lastSnap = snap;
@@ -274,7 +279,14 @@ export async function withSnapshot<T>(
       pruneSessions(MAX_SESSIONS);
     } catch (e) {
       logEvent("snapshot-failed", toPlain(e));
-      if (isDocumentChangedError(e)) throw e;
+      if (
+        isDocumentChangedError(e) ||
+        (!!e &&
+          typeof e === "object" &&
+          "name" in e &&
+          e.name === SAVE_CONSENT_CANCELLED_ERROR)
+      )
+        throw e;
     }
   }
   return run();

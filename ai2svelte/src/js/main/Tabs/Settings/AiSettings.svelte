@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { settingsObject } from "../../stores";
+  import {
+    settingsDocumentIdentity,
+    settingsObject,
+    updateInProgress,
+  } from "../../stores";
   import SectionTitle from "../../Components/SectionTitle.svelte";
   import Input from "../../Components/Input.svelte";
   import CmTextArea from "../../Components/CMTextArea.svelte";
@@ -11,7 +15,7 @@
   import { canonicalizeLanguageTags } from "../../utils/languages";
   import { parseTextTranslationStore } from "../../../../shared/textTranslations";
 
-  let { activeFormat = $bindable("UI"), defaultProfile } = $props();
+  let { activeFormat = $bindable("UI") } = $props();
 
   let codeContent: HTMLElement | undefined = $state();
   let hasMultipleLanguages = $state(false);
@@ -88,9 +92,6 @@
   }
 
   onMount(() => {
-    if (Object.keys($settingsObject).length === 0) {
-      $settingsObject = { ...defaultProfile };
-    }
     void refreshTranslationLanguageCount();
     const handleDocumentChange = () => {
       void refreshTranslationLanguageCount();
@@ -200,6 +201,8 @@
         {#if aiSettingsTokens}
           <CmTextArea
             type="yaml"
+            ownerKey={$settingsDocumentIdentity}
+            readonly={$updateInProgress}
             bind:textValue={editableYamlString}
             onUpdate={(e: string) => {
               const next = convertStringToObject(e);

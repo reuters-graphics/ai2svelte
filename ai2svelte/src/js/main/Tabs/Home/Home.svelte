@@ -6,6 +6,7 @@
     settingsObject,
     styles,
     settingsDocumentIdentity,
+    documentSettingsRevision,
     updateInProgress,
     ai2svelteInProgress,
   } from "../../stores";
@@ -63,17 +64,22 @@
         if (window.cep) {
           if ($updateInProgress || $ai2svelteInProgress) return;
           const expectedIdentity = $settingsDocumentIdentity;
+          const revision = $documentSettingsRevision;
+          const docInfo = (await evalTS("fetchTextTranslationDocument")) as
+            { path?: string } | undefined;
           const saved = await saveSettings(
             $settingsObject,
             { styleText: $styles?.root?.toString() },
             version,
             expectedIdentity,
+            revision,
+            docInfo?.path,
           );
-          if (!saved) {
+          if (saved.state !== "committed") {
             mount(Toast, {
               target: document.body,
               props: {
-                message: "Settings could not be saved to the document",
+                message: `Settings were not saved (${saved.state}): ${saved.reason ?? "metadata state could not be verified"}`,
                 duration: 4000,
               },
             });

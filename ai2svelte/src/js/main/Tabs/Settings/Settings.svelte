@@ -321,10 +321,7 @@
   <div id="settings-content">
     {#if Object.keys(existingProfiles).length > 0}
       {#key refreshKey}
-        <AiSettings
-          bind:activeFormat
-          defaultProfile={existingProfiles.default}
-        />
+        <AiSettings bind:activeFormat />
       {/key}
     {/if}
 

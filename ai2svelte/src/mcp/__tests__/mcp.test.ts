@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
-import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import JSON5 from "json5";
@@ -43,7 +42,7 @@ const shadowId = toCamelCase(
 
 const made: string[] = [];
 const tmp = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai2svelte-mcp-test-"));
+  const dir = fs.mkdtempSync(path.join(process.cwd(), ".ai2svelte-mcp-test-"));
   made.push(dir);
   return dir;
 };
@@ -305,8 +304,11 @@ describe("image pass in Node (panel's processRasterJobs + Node io)", () => {
 function fakeIllustrator(
   doc: Record<string, unknown>,
   engine: (arg: any) => unknown, // eslint-disable-line @typescript-eslint/no-explicit-any
+  onExport?: () => void,
 ) {
   const calls: string[] = [];
+  let activePath = String(doc.path ?? "/x/chart.ai");
+  const writes: Array<{ path: string; values: Record<string, unknown> }> = [];
   const run: Run = async (body) => {
     calls.push(body);
     if (body.includes("A.runAi2Svelte(")) {
@@ -314,9 +316,30 @@ function fakeIllustrator(
         body.indexOf("A.runAi2Svelte(") + "A.runAi2Svelte(".length,
         body.lastIndexOf(", "),
       );
-      return engine(JSON.parse(arg));
+      const result = engine(JSON.parse(arg));
+      onExport?.();
+      return result;
     }
-    if (body.includes("A.setVariable(")) return true;
+    if (body.includes("A.setSettingsTransaction(")) {
+      const api = {
+        setSettingsTransaction: (
+          values: Record<string, unknown>,
+          _identity: unknown,
+          _revision: unknown,
+          expectedPath: string,
+        ) => {
+          if (activePath !== expectedPath) {
+            return {
+              state: "unchanged",
+              reason: "active document changed",
+            };
+          }
+          writes.push({ path: activePath, values });
+          return { state: "committed" };
+        },
+      };
+      return new Function("A", `return (function(){${body}})()`)(api);
+    }
     return {
       name: "chart.ai",
       saved: true,
@@ -325,11 +348,19 @@ function fakeIllustrator(
       translations: {},
       aiSettings: {},
       styleText: "",
+      revision: "[null,null,null,null]",
       manifest: {},
       ...doc,
     };
   };
-  return { run, calls };
+  return {
+    run,
+    calls,
+    writes,
+    switchActiveDocument: (newPath: string) => {
+      activePath = newPath;
+    },
+  };
 }
 
 describe("exportDocument", () => {
@@ -358,7 +389,7 @@ describe("exportDocument", () => {
       fontsConfig: { Lato: "lato" },
     };
     let engineArg: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    const { run, calls } = fakeIllustrator(
+    const { run, calls, writes } = fakeIllustrator(
       {
         path: docPath,
         aiSettings: { image_format: "png", html_output_path: "out/" },
@@ -415,16 +446,52 @@ describe("exportDocument", () => {
 
     const save = calls.at(-1)!;
     // the forced dialog setting isn't saved into the document
+    expect(save).toContain("A.setSettingsTransaction(");
     expect(save).toContain(
-      'A.setVariable("ai-settings", {"image_format":"png","html_output_path":"out/","inline_svg":true})',
+      '"ai-settings":{"image_format":"png","html_output_path":"out/","inline_svg":true}',
     );
-    expect(save).toMatch(
-      /A\.setVariable\("css-settings", \{"styleText":"#g-box/,
+    expect(save).toContain('"css-settings":{"styleText":"#g-box');
+    expect(save).toContain('"version":{"version":"1.0.10"}');
+    expect(save).toContain('"ai2svelte-export-manifest":{"schemaVersion":1');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].path).toBe(docPath);
+    expect(writes[0].values).toHaveProperty("ai-settings");
+    expect(writes[0].values).toHaveProperty("css-settings");
+    expect(writes[0].values).toHaveProperty("version");
+    expect(writes[0].values).toHaveProperty("lastSaved");
+    expect(writes[0].values).toHaveProperty("ai2svelte-export-manifest");
+  });
+
+  it("does not partially persist when another document becomes active after export", async () => {
+    const switchActiveDocument = (path: string) =>
+      fixture.switchActiveDocument(path);
+    const fixture = fakeIllustrator(
+      { path: "/project/map.ai", aiSettings: { old: true } },
+      () => ({ outputFiles: [], errors: [], warnings: [], rasterJobs: [] }),
+      () => switchActiveDocument("/other/map.ai"),
     );
-    expect(save).toContain('A.setVariable("version", {"version":"1.0.10"})');
-    expect(save).toContain(
-      'A.setExportManifest("id-1", {"schemaVersion":1,"files":["out/old.png","out/chart.svelte"],"lastRunFiles":["out/chart.svelte"]})',
-    );
+
+    const result = await exportDocument(fixture.run);
+
+    expect(result.ok).toBe(false);
+    expect(result.persistence).toMatchObject({
+      state: "unchanged",
+      reason: "active document changed",
+    });
+    expect(fixture.writes).toEqual([]);
+  });
+
+  it("does not issue any metadata write when persist is false", async () => {
+    const fixture = fakeIllustrator({ path: "/project/map.ai" }, () => ({
+      outputFiles: [],
+      errors: [],
+      warnings: [],
+      rasterJobs: [],
+    }));
+    const result = await exportDocument(fixture.run, { persist: false });
+    expect(result.ok).toBe(true);
+    expect(result.persistence).toEqual({ state: "not-requested" });
+    expect(fixture.writes).toEqual([]);
   });
 
   it("reports engine errors, warns about missing styles, and can skip saving", async () => {

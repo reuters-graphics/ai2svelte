@@ -6,7 +6,12 @@ import {
 } from "./fetchSelectors";
 import type { ExpectedTextStyle } from "./fetchSelectors";
 import { addSnippet } from "./addSnippet";
-import { storeHiddenData, getHiddenData } from "./dataOperations";
+import {
+  storeHiddenData,
+  getHiddenData,
+  readHiddenDataBundle,
+  storeHiddenDataBundle,
+} from "./dataOperations";
 import {
   documentIdentity as getSavedDocumentIdentity,
   documentSessionIdentity,
@@ -139,6 +144,18 @@ export const getSettingsDocumentIdentity = () => {
   return documentSessionIdentity();
 };
 
+export const getDocumentSaveState = (expectedIdentity: string) => {
+  if (!app || !app.documents.length) return undefined;
+  assertSettingsDocument(expectedIdentity);
+  const doc = app.activeDocument;
+  return {
+    identity: documentSessionIdentity(doc),
+    name: String(doc.name),
+    saved: !!doc.saved,
+    fullPath: String(doc.path) ? String(doc.fullName.fsName) : "",
+  };
+};
+
 function throwExportDocumentChanged() {
   const error: Error & { name?: string } = new Error(
     "The active Illustrator document changed or its settings are not ready. Refresh settings and run export again.",
@@ -171,15 +188,70 @@ export const fetchDocumentSettings = (): DocumentSettingsSnapshot | null => {
   }
   const saved = !!String(doc.path);
   // Capture one document and read all its metadata within the same host call.
+  const keys = ["ai-settings", "css-settings", "version", "lastSaved"];
+  const data = saved
+    ? readHiddenDataBundle(keys, doc)
+    : {
+        values: {
+          "ai-settings": {},
+          "css-settings": {},
+          version: {},
+          lastSaved: {},
+        },
+        revision: JSON.stringify([null, null, null, null]),
+      };
   return {
     identity: documentSessionIdentity(doc),
     name: doc.name,
     openIdentities,
-    settings: saved ? getHiddenData("ai-settings", true, doc) : {},
-    css: saved ? getHiddenData("css-settings", true, doc) : {},
-    version: saved ? getHiddenData("version", true, doc) : {},
-    lastSaved: saved ? getHiddenData("lastSaved", true, doc) : {},
+    settings: data.values["ai-settings"],
+    css: data.values["css-settings"],
+    version: data.values.version,
+    lastSaved: data.values.lastSaved,
+    revision: data.revision,
   };
+};
+
+export const setSettingsTransaction = (
+  values: Record<string, unknown>,
+  expectedSettingsIdentity?: string,
+  expectedRevision?: string,
+  expectedSavedPath?: string,
+) => {
+  if (!app || !app.documents.length) {
+    return {
+      state: "unchanged",
+      reason: "Open an Illustrator document before saving settings.",
+    };
+  }
+  assertNotTextPreview();
+  assertSettingsDocument(expectedSettingsIdentity);
+  const doc = app.activeDocument;
+  const savedPath = String(doc.path) ? String(doc.fullName.fsName) : "";
+  if (expectedSavedPath !== undefined && savedPath !== expectedSavedPath) {
+    throwExportDocumentChanged();
+  }
+  const allowed: Record<string, boolean> = {
+    "ai-settings": true,
+    "css-settings": true,
+    version: true,
+    lastSaved: true,
+    [EXPORT_MANIFEST_KEY]: true,
+  };
+  const keys: string[] = [];
+  for (const key in values) {
+    if (Object.prototype.hasOwnProperty.call(values, key)) keys.push(key);
+  }
+  for (let i = 0; i < keys.length; i++) {
+    if (!allowed[keys[i]]) {
+      return {
+        state: "unchanged",
+        reason: "Unsupported settings metadata key.",
+      };
+    }
+  }
+  const revisionKeys = ["ai-settings", "css-settings", "version", "lastSaved"];
+  return storeHiddenDataBundle(values, expectedRevision, doc, revisionKeys);
 };
 
 function assertExpectedDocument(expectedIdentity?: string) {
@@ -314,22 +386,27 @@ export const finishAi2Svelte = (summary: {
 export const saveAndSnapshotDocument = (
   pathPrefix: string,
   expectedSettingsIdentity?: string,
+  allowOriginalSave = false,
 ) => {
   if (app) {
     assertNotTextPreview();
     assertSettingsDocument(expectedSettingsIdentity);
     const doc = app.activeDocument;
     const hadUnsavedEdits = !doc.saved;
-    // only native .ai: saveAs on a .pdf/.eps would overwrite it with an AI file
-    if (
-      hadUnsavedEdits &&
-      String(doc.path) &&
-      String(doc.name).toLowerCase().slice(-3) === ".ai"
-    ) {
-      const saveOptions = new IllustratorSaveOptions();
-      // @ts-expect-error -- types-for-adobe wrongly declares pdfCompatible static; it is an instance property
-      saveOptions.pdfCompatible = false;
-      doc.saveAs(new File(doc.path + "/" + doc.name), saveOptions);
+    if (hadUnsavedEdits && !allowOriginalSave) {
+      throw new Error(
+        "Save consent is required before saving the original for an export snapshot.",
+      );
+    }
+    if (hadUnsavedEdits) {
+      doc.save();
+      if (app.activeDocument !== doc || !doc.saved) {
+        const error: Error & { name?: string } = new Error(
+          "Original save was canceled. Export was not started.",
+        );
+        error.name = "SaveConsentCancelledError";
+        throw error;
+      }
     }
     const dest = pathPrefix + doc.name;
     const copied = doc.fullName.copy(dest);

@@ -1,7 +1,14 @@
 <script lang="ts">
   import ShadowCard from "../../Components/ShadowCard.svelte";
 
-  import { styles, userShadowsBaked, commitStyles } from "../../stores";
+  import {
+    styles,
+    userShadowsBaked,
+    commitStyles,
+    updateInProgress,
+    settingsDocumentIdentity,
+    recordStyleDraft,
+  } from "../../stores";
   import { stylesState } from "./stylesState.svelte";
 
   // OTHER LIB IMPORTS
@@ -30,10 +37,12 @@
     shadowName: string,
     operation: boolean,
   ): Promise<void> {
+    if ($updateInProgress || !$styles?.root) return;
     const shadowParam = `shadow-${shadowName}(${stylesState.shadowColor})`;
+    const root = $styles.root.clone();
 
     let rule: Rule | null =
-      ($styles?.root?.nodes.find(
+      (root.nodes.find(
         (node) =>
           node.type === "rule" && node.selector === stylesState.cssSelector,
       ) as Rule) || null;
@@ -51,7 +60,7 @@
       //  create it
       if (!rule) {
         rule = postcss.rule({ selector: stylesState.cssSelector });
-        $styles?.root?.append(rule);
+        root.append(rule);
       }
 
       // Add or update a declaration
@@ -66,8 +75,13 @@
       removeIfEmpty(rule);
     }
 
+    const identity = $settingsDocumentIdentity;
+    const source = root.toString();
+    const revision = recordStyleDraft(identity, source);
     await commitStyles(
-      stringToStyles($styles?.root?.toString() || "") as Promise<Result<Root>>,
+      stringToStyles(source) as Promise<Result<Root>>,
+      identity,
+      revision,
     );
   }
 
@@ -127,6 +141,7 @@
   {#each allShadows as shadow, index (shadow.id)}
     <ShadowCard
       name={shadow.id}
+      disabled={$updateInProgress}
       shadow={shadow.shadow}
       specimen={stylesState.specimen}
       specimenWeight={stylesState.specimenWeight}

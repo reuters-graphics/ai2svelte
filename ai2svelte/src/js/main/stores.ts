@@ -81,6 +81,27 @@ export const triggerWave = writable<HTMLButtonElement | null>(null);
 
 export const lastSaved: Writable<{ time: Date } | "Never"> = writable("Never");
 
+export const styleDrafts: Record<string, { text: string; revision: number }> =
+  {};
+
+export function recordStyleDraft(identity: string, text: string): number {
+  const revision = (styleDrafts[identity]?.revision ?? 0) + 1;
+  styleDrafts[identity] = { text, revision };
+  return revision;
+}
+
+function settingsMatch(a: SettingsObject, b: SettingsObject): boolean {
+  const aKeys = Object.keys(a);
+  return (
+    aKeys.length === Object.keys(b).length &&
+    aKeys.every((key) => key in b && String(a[key]) === String(b[key]))
+  );
+}
+
+function styleText(result: Result<Root> | undefined): string {
+  return result?.root?.toString() || "";
+}
+
 // Snapshot of the last object sent to the Preview tab.
 // Used to skip re-renders when settings/styles have not changed.
 export const lastPreviewObject: Writable<PreviewObject> = writable({
@@ -90,14 +111,26 @@ export const lastPreviewObject: Writable<PreviewObject> = writable({
 
 export const docName: Writable<string> = writable("");
 export const settingsDocumentIdentity = writable("");
+export const documentSettingsRevision = writable("");
+export const settingsConflictBlocked = writable(false);
+export const documentSettingsBaseline = writable<{
+  settings: SettingsObject;
+  styleText: string;
+}>({ settings: {}, styleText: "" });
 
 // Commits an async-parsed styles result to the `styles` store, but only if the
 // active document hasn't changed while the parse was in flight. Without this,
 // a shadow/animation/CSS edit started on document A can land on document B's
 // styles if the user switches documents before the parse promise resolves.
-export async function commitStyles(pending: Promise<Result<Root> | undefined>) {
+export async function commitStyles(
+  pending: Promise<Result<Root> | undefined>,
+  expectedIdentity = get(settingsDocumentIdentity),
+  expectedRevision?: number,
+) {
+  const revision =
+    expectedRevision ??
+    recordStyleDraft(expectedIdentity, styleText(get(styles)));
   const docAtStart = get(docName);
-  const identityAtStart = get(settingsDocumentIdentity);
   const loadingAtStart = get(updateInProgress);
   const result = await pending;
   if (result === undefined) return;
@@ -105,9 +138,11 @@ export async function commitStyles(pending: Promise<Result<Root> | undefined>) {
     !loadingAtStart &&
     !get(updateInProgress) &&
     get(docName) === docAtStart &&
-    get(settingsDocumentIdentity) === identityAtStart
+    get(settingsDocumentIdentity) === expectedIdentity &&
+    styleDrafts[expectedIdentity]?.revision === revision
   ) {
     styles.set(result);
+    delete styleDrafts[expectedIdentity];
   }
 }
 
@@ -115,19 +150,44 @@ export async function commitStyles(pending: Promise<Result<Root> | undefined>) {
 // Allows restoring the correct settings/styles when the user switches AI documents.
 export const cacheObj: Record<
   string,
-  { settingsObject: SettingsObject; styles: Result<Root> | undefined }
+  {
+    settingsObject: SettingsObject;
+    styles: Result<Root> | undefined;
+    dirty: boolean;
+    revision?: number;
+    baselineRevision?: string;
+  }
 > = {};
 
-export const cache = derived([settingsObject, styles, updateInProgress], () => {
-  if (get(updateInProgress)) return cacheObj;
-  const docStore = get(settingsDocumentIdentity);
-  if (docStore === "") return cacheObj;
-  const so = get(settingsObject);
-  // An empty startup state must never count as a cached document draft.
-  if (Object.keys(so).length === 0) return cacheObj;
-  cacheObj[docStore] = {
-    settingsObject: so,
-    styles: get(styles),
-  };
-  return cacheObj;
-});
+export const cache = derived(
+  [
+    settingsObject,
+    savedSettings,
+    styles,
+    savedStyles,
+    updateInProgress,
+    documentSettingsRevision,
+    documentSettingsBaseline,
+  ],
+  () => {
+    if (get(updateInProgress)) return cacheObj;
+    const docStore = get(settingsDocumentIdentity);
+    if (docStore === "") return cacheObj;
+    const so = get(settingsObject);
+    const currentStyles = get(styles);
+    const draft = styleDrafts[docStore];
+    const baseline = get(documentSettingsBaseline);
+    const dirty =
+      !settingsMatch(baseline.settings, so) ||
+      styleText(currentStyles) !== baseline.styleText ||
+      !!draft;
+    cacheObj[docStore] = {
+      settingsObject: so,
+      styles: currentStyles,
+      dirty,
+      revision: draft?.revision,
+      baselineRevision: get(documentSettingsRevision),
+    };
+    return cacheObj;
+  },
+);

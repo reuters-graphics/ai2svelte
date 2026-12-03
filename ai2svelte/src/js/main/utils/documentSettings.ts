@@ -1,4 +1,6 @@
+import { mount, unmount } from "svelte";
 import { evalTS } from "../../lib/utils/bolt";
+import SettingsConflictDialog from "../Components/SettingsConflictDialog.svelte";
 import {
   alertObject,
   cacheObj,
@@ -9,10 +11,30 @@ import {
   settingsDocumentIdentity,
   settingsObject,
   styles,
+  styleDrafts,
+  documentSettingsRevision,
+  settingsConflictBlocked,
+  documentSettingsBaseline,
   updateInProgress,
 } from "../stores";
 import { fetchSettings } from "./utils";
+import { parseCSS } from "./cssUtils";
 import { refreshExportCleanup } from "./exportCleanup";
+
+function resolveDraftConflict(name: string) {
+  return new Promise<"keep" | "saved" | "cancel">((resolve) => {
+    const instance = mount(SettingsConflictDialog, {
+      target: document.body,
+      props: {
+        name,
+        onChoice: (choice: "keep" | "saved" | "cancel") => {
+          resolve(choice);
+          if (instance) void unmount(instance);
+        },
+      },
+    });
+  });
+}
 
 export function createDocumentSettingsLoader() {
   let generation = 0;
@@ -48,14 +70,43 @@ export function createDocumentSettingsLoader() {
         }
 
         const cached = cacheObj[snapshot.identity];
-        const cacheHit =
-          restoreCache &&
-          cached &&
-          Object.keys(cached.settingsObject).length > 0;
+        let cacheHit = !!(restoreCache && cached?.dirty);
+        if (
+          cacheHit &&
+          cached?.baselineRevision &&
+          snapshot.revision &&
+          cached.baselineRevision !== snapshot.revision
+        ) {
+          const choice = await resolveDraftConflict(snapshot.name);
+          if (!current()) return;
+          if (choice === "cancel") {
+            alertObject.set({
+              flag: true,
+              message:
+                "Settings refresh canceled. Resolve the saved-settings conflict before exporting.",
+            });
+            settingsConflictBlocked.set(true);
+            updateInProgress.set(false);
+            return;
+          }
+          if (choice === "saved") {
+            delete cacheObj[snapshot.identity];
+            delete styleDrafts[snapshot.identity];
+            cacheHit = false;
+          } else if (cached) {
+            cached.baselineRevision = snapshot.revision;
+          }
+        }
         const nextSettings = cacheHit
           ? cached.settingsObject
           : prepared.settings;
-        const nextStyles = cacheHit ? cached.styles : prepared.styles;
+        const pendingStyle = styleDrafts[snapshot.identity];
+        const nextStyles = pendingStyle
+          ? await parseCSS(pendingStyle.text)
+          : cacheHit
+            ? cached.styles
+            : prepared.styles;
+        if (!current()) return;
         for (const key of Object.keys(cacheObj)) {
           if (!snapshot.openIdentities.includes(key)) delete cacheObj[key];
         }
@@ -66,10 +117,16 @@ export function createDocumentSettingsLoader() {
         savedSettings.set(prepared.savedSettings);
         savedStyles.set(prepared.savedStyles);
         lastSaved.set(prepared.lastSaved);
+        documentSettingsRevision.set(snapshot.revision ?? "");
         settingsObject.set(nextSettings);
         styles.set(nextStyles);
+        documentSettingsBaseline.set({
+          settings: { ...prepared.settings },
+          styleText: prepared.styles.root?.toString() || "",
+        });
         await refreshExportCleanup();
         if (current()) {
+          settingsConflictBlocked.set(false);
           if (
             get(alertObject).message.startsWith(
               "Could not load document settings:",

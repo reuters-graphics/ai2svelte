@@ -1,7 +1,12 @@
 <script lang="ts">
   import { myTheme } from "../utils/utils";
   import { basicSetup } from "codemirror";
-  import { Compartment, Prec } from "@codemirror/state";
+  import {
+    Annotation,
+    Compartment,
+    Prec,
+    Transaction,
+  } from "@codemirror/state";
   import { EditorView, keymap } from "@codemirror/view";
   import type { EditorViewConfig } from "@codemirror/view";
   import {
@@ -20,7 +25,7 @@
   import { StreamLanguage } from "@codemirror/language";
   import { properties } from "@codemirror/legacy-modes/mode/properties";
   import { vsCodeDark, vsCodeLight } from "@fsegurai/codemirror-theme-bundle";
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import { userData } from "../state.svelte";
   import { getSCSSLanguageService } from "vscode-css-languageservice";
   import { TextDocument } from "vscode-languageserver-textdocument";
@@ -39,6 +44,7 @@
       default?: string | null;
     }[];
     readonly?: boolean;
+    ownerKey?: string;
   }
 
   interface tokenType {
@@ -56,11 +62,11 @@
     onUpdate = $bindable(() => {}),
     autoCompletionTokens,
     readonly = false,
+    ownerKey = "",
   }: Props = $props();
 
-  let isFocused: boolean | null = $state(true);
-
   const themeConfig = new Compartment();
+  const externalUpdate = Annotation.define<boolean>();
 
   let customCompletions: CompletionSource;
 
@@ -133,29 +139,30 @@
     }
   });
 
-  onMount(() => {
+  $effect(() => {
+    const owner = ownerKey;
+    const initialText = untrack(() => textValue);
+    const notifyUpdate = untrack(() => onUpdate);
+    const isReadonly = readonly;
+    const mode = type;
+    let active = true;
     if (autoCompletionTokens) {
       setupAutoCompletions(autoCompletionTokens);
     }
 
-    const updateListener = EditorView.updateListener.of((update) => {
-      if (!update.docChanged) return;
-
-      // test if the text change is made by user input
-      const userInput = update.transactions.some(
-        (tr) => tr.isUserEvent("input") || tr.isUserEvent("delete"),
-      );
-
-      // if made by the user input,
-      // run onUpdate
-      if (update.state.doc.toString() !== textValue && userInput) {
-        textValue = update.state.doc.toString();
-        onUpdate(update.state.doc.toString());
+    const updateListener = EditorView.updateListener.of((cmUpdate) => {
+      if (!active || owner !== ownerKey || !cmUpdate.docChanged) return;
+      if (cmUpdate.transactions.some((tr) => tr.annotation(externalUpdate)))
+        return;
+      const value = cmUpdate.state.doc.toString();
+      if (value !== textValue) {
+        textValue = value;
+        notifyUpdate(value);
       }
     });
 
-    editor = new EditorView({
-      doc: textValue,
+    const view = new EditorView({
+      doc: initialText,
       parent: editorEle,
       extensions: [
         basicSetup,
@@ -186,25 +193,17 @@
           ]),
         ),
         updateListener,
-        EditorView.editable.of(!readonly),
+        EditorView.editable.of(!isReadonly),
         themeConfig.of([getTheme(userData.theme)]),
-        type == "yaml" ? [StreamLanguage.define(properties)] : sass(),
+        mode == "yaml" ? [StreamLanguage.define(properties)] : sass(),
         autoCompletionTokens
           ? autocompletion({ override: [customCompletions] })
           : autocompletion(),
         EditorView.lineWrapping,
-        type == "css" ? setupLinter() : [],
-        type == "css" ? lintGutter() : [],
+        mode == "css" ? setupLinter() : [],
+        mode == "css" ? lintGutter() : [],
         myTheme,
         EditorView.domEventHandlers({
-          focusin: () => {
-            isFocused = true;
-            // console.log("focus in", editor?.hasFocus);
-          },
-          focusout: () => {
-            isFocused = false;
-            // console.log("focus out", editor?.hasFocus);
-          },
           keydown(event) {
             // Stop all keyboard events from bubbling up and reaching parent apps (e.g., Illustrator)
             event.stopPropagation();
@@ -215,16 +214,25 @@
       ],
     } as EditorViewConfig);
 
-    editor.requestMeasure();
-    editor.focus();
+    editor = view;
+    view.requestMeasure();
+    view.focus();
+    return () => {
+      active = false;
+      view.destroy();
+      if (editor === view) editor = undefined;
+    };
   });
 
   // runs when styles are added by toggling cards
   $effect(() => {
     if (!readonly) {
-      if (textValue !== editor?.state.doc.toString() && !isFocused) {
-        // console.log("updated programmatically");
+      if (textValue !== editor?.state.doc.toString()) {
         editor?.dispatch({
+          annotations: [
+            externalUpdate.of(true),
+            Transaction.addToHistory.of(false),
+          ],
           changes: {
             from: 0,
             to: editor.state.doc.length,
@@ -234,8 +242,11 @@
       }
     } else {
       if (textValue !== editor?.state.doc.toString()) {
-        // console.log("updated programmatically");
         editor?.dispatch({
+          annotations: [
+            externalUpdate.of(true),
+            Transaction.addToHistory.of(false),
+          ],
           changes: {
             from: 0,
             to: editor.state.doc.length,

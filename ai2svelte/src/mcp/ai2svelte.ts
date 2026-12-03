@@ -230,6 +230,7 @@ export type DocumentState = {
   styleText: string;
   savedVersion?: string;
   lastSaved?: number;
+  revision: string;
   translations: unknown;
   manifest: unknown;
 };
@@ -253,21 +254,21 @@ if (!app.documents.length) throw new Error("No document is open in Illustrator."
 var doc = app.activeDocument;
 ${save}
 var t = A.fetchTextTranslationDocument();
-// the XMP lives in the file: an unsaved document has none (reading it throws)
-var get = function (key) { return t.identity ? A.getVariable(key) : {}; };
-var css = get("css-settings");
-var v = get("version");
-var last = get("lastSaved");
+var s = A.fetchDocumentSettings();
+if (!s || s.identity !== A.getSettingsDocumentIdentity()) {
+  throw new Error("The active document changed while reading its settings.");
+}
 return {
   name: String(doc.name),
   saved: doc.saved,
   identity: t.identity,
   path: t.path,
   translations: t.data,
-  aiSettings: get("ai-settings"),
-  styleText: (css && css.styleText) || "",
-  savedVersion: v && v.version,
-  lastSaved: last && last.time,
+  aiSettings: s.settings,
+  styleText: (s.css && s.css.styleText) || "",
+  savedVersion: s.version && s.version.version,
+  lastSaved: s.lastSaved && s.lastSaved.time,
+  revision: s.revision,
   manifest: t.identity ? A.getExportManifest(t.identity) : null
 };`);
   return doc;
@@ -453,27 +454,52 @@ export async function exportDocument(
   }
 
   const missingFontFamilies = result?.missingFontFamilies ?? [];
-  if (missingFontFamilies.length) {
-    // same as the panel: list them in Settings > Fonts for the user to map
+  const exportSucceeded = !result?.errors?.length && images.failed.length === 0;
+  let persistence:
+    | { state: "unchanged" | "committed" | "unknown"; reason?: string }
+    | { state: "not-requested" } = { state: "not-requested" };
+  if (exportSucceeded && options.persist !== false) {
+    const values: Record<string, unknown> = {
+      "ai-settings": settings,
+      "css-settings": { styleText: styles.root?.toString() || "" },
+      version: { version },
+      lastSaved: { time: Date.now() },
+    };
+    if (nextManifest) values["ai2svelte-export-manifest"] = nextManifest;
+    persistence = (await run(`
+var t = A.setSettingsTransaction(
+  ${literal(values)},
+  undefined,
+  ${literal(doc.revision)},
+  ${literal(doc.path)}
+);
+return t;`)) as {
+      state: "unchanged" | "committed" | "unknown";
+      reason?: string;
+    };
+    if (persistence.state !== "committed") {
+      warnings.push(
+        persistence.state === "unknown"
+          ? "Export files completed, but metadata state is unknown; inspect the document before retrying."
+          : `Export files completed, but saved settings were not changed: ${persistence.reason ?? "the document metadata changed externally"}.`,
+      );
+    }
+  }
+  if (
+    exportSucceeded &&
+    persistence.state !== "unknown" &&
+    missingFontFamilies.length
+  ) {
     const fontsConfig = { ...(userSettings.fontsConfig ?? {}) };
     for (const family of missingFontFamilies) fontsConfig[family] ??= "";
     writeFile("user-settings.json", { ...userSettings, fontsConfig });
   }
 
-  if (options.persist !== false) {
-    // utils.ts saveSettings, then the manifest; same identity check as the panel
-    const saved = await run(`
-var ok = A.setVariable("ai-settings", ${literal(settings)});
-ok = A.setVariable("css-settings", ${literal({ styleText: styles.root?.toString() || "" })}) && ok;
-ok = A.setVariable("version", ${literal({ version })}) && ok;
-ok = A.setVariable("lastSaved", ${literal({ time: Date.now() })}) && ok;
-${nextManifest ? `ok = A.setExportManifest(${literal(doc.identity)}, ${literal(nextManifest)}) && ok;` : ""}
-return ok;`);
-    if (!saved) warnings.push("Settings could not be saved to the document.");
-  }
-
   return {
-    ok: !result?.errors?.length,
+    ok:
+      exportSucceeded &&
+      (options.persist === false || persistence.state === "committed"),
+    persistence,
     document: doc.path,
     outputFiles,
     errors: result?.errors ?? [],

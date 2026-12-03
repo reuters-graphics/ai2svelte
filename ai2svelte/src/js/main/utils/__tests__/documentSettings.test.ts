@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
+import { screen } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
 import postcss from "postcss";
 import { evalTS } from "../../../__mocks__/bolt";
 import type { DocumentSettingsSnapshot } from "../../../../shared/documentSettings";
@@ -7,13 +9,16 @@ import {
   alertObject,
   cache,
   cacheObj,
+  documentSettingsRevision,
   docName,
   lastSaved,
   savedSettings,
   savedStyles,
   settingsDocumentIdentity,
+  settingsConflictBlocked,
   settingsObject,
   styles,
+  styleDrafts,
   updateInProgress,
 } from "../../stores";
 import { createDocumentSettingsLoader } from "../documentSettings";
@@ -51,6 +56,7 @@ function snapshot(identity: string): DocumentSettingsSnapshot {
     css: { styleText: `.${identity} { color: red; }` },
     version: { version: "1.0.10" },
     lastSaved: { time: identity === "a" ? 1000 : 2000 },
+    revision: `revision-${identity}`,
   };
 }
 
@@ -73,6 +79,8 @@ describe("document settings switching", () => {
     lastSaved.set("Never");
     alertObject.set({ flag: false, message: "" });
     for (const key of Object.keys(cacheObj)) delete cacheObj[key];
+    for (const key of Object.keys(styleDrafts)) delete styleDrafts[key];
+    documentSettingsRevision.set("");
     updateInProgress.set(false);
     unsubscribe = cache.subscribe(() => {});
     vi.mocked(evalTS).mockImplementation(async (name: string) => {
@@ -257,5 +265,146 @@ describe("document settings switching", () => {
     expect(cacheObj.a).toBeUndefined();
     expect(get(savedSettings)).toEqual({});
     expect(get(lastSaved)).toBe("Never");
+  });
+
+  it("loads saved CSS independently when settings are empty or migrate away", async () => {
+    const emptySettings = {
+      ...snapshot("a"),
+      settings: {},
+      css: { styleText: ".saved-css { color: blue; }" },
+      version: {},
+      revision: "css-only",
+    };
+    fetchSnapshot.mockResolvedValueOnce(emptySettings);
+    const loader = createDocumentSettingsLoader();
+    await loader.load();
+    expect(get(savedSettings)).toEqual({});
+    expect(get(savedStyles)!.root.toString()).toContain(".saved-css");
+
+    active = "b";
+    fetchSnapshot.mockResolvedValueOnce({
+      ...emptySettings,
+      identity: "b",
+      settings: { use_lazy_loader: true },
+      version: { version: "1.0.9" },
+      revision: "legacy-css",
+    });
+    await loader.load();
+    expect(get(savedSettings)).toEqual({});
+    expect(get(savedStyles)!.root.toString()).toContain(".saved-css");
+  });
+
+  it("round-trips an intentionally empty settings draft and pending CSS edit", async () => {
+    const loader = createDocumentSettingsLoader();
+    fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+    await loader.load();
+    settingsObject.set({});
+    const css = ".pending { color: green; }";
+    styleDrafts.a = { text: css, revision: 1 };
+
+    active = "b";
+    fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+    await loader.load();
+    active = "a";
+    fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+    await loader.load(undefined, true);
+
+    expect(get(settingsObject)).toEqual({});
+    expect(get(styles)!.root.toString()).toContain(".pending");
+  });
+
+  it("refreshes a clean cache from newer externally saved metadata", async () => {
+    const loader = createDocumentSettingsLoader();
+    fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+    await loader.load();
+    active = "b";
+    fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+    await loader.load();
+    active = "a";
+    fetchSnapshot.mockResolvedValueOnce({
+      ...snapshot("a"),
+      settings: { image_format: "svg" },
+      css: { styleText: ".external { color: purple; }" },
+      revision: "new-revision",
+    });
+    await loader.load(undefined, true);
+    expect(get(settingsObject)).toEqual({ image_format: "svg" });
+    expect(get(styles)!.root.toString()).toContain(".external");
+  });
+
+  it.each(["keep", "saved"] as const)(
+    "requires an explicit %s choice when external metadata conflicts with a dirty draft",
+    async (choice) => {
+      if (!HTMLDialogElement.prototype.showModal) {
+        HTMLDialogElement.prototype.showModal = function () {
+          this.setAttribute("open", "");
+        };
+      }
+      if (!HTMLDialogElement.prototype.close) {
+        HTMLDialogElement.prototype.close = function () {
+          this.removeAttribute("open");
+        };
+      }
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+      await loader.load();
+      settingsObject.set({ image_format: "draft" });
+      active = "b";
+      fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+      await loader.load();
+      active = "a";
+      fetchSnapshot.mockResolvedValueOnce({
+        ...snapshot("a"),
+        settings: { image_format: "external" },
+        revision: "externally-changed",
+      });
+      const pending = loader.load(undefined, true);
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(
+        screen.getByRole("button", {
+          name: choice === "keep" ? "Keep draft" : "Use saved settings",
+        }),
+      );
+      await pending;
+      expect(dialog).not.toBeInTheDocument();
+      expect(get(settingsObject)).toEqual(
+        choice === "keep"
+          ? { image_format: "draft" }
+          : { image_format: "external" },
+      );
+      expect(get(documentSettingsRevision)).toBe("externally-changed");
+    },
+  );
+
+  it("keeps the previous state and blocks exports when a draft conflict is canceled", async () => {
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function () {
+        this.setAttribute("open", "");
+      };
+    }
+    if (!HTMLDialogElement.prototype.close) {
+      HTMLDialogElement.prototype.close = function () {
+        this.removeAttribute("open");
+      };
+    }
+    const loader = createDocumentSettingsLoader();
+    fetchSnapshot.mockResolvedValueOnce(snapshot("a"));
+    await loader.load();
+    settingsObject.set({ image_format: "draft" });
+    active = "b";
+    fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+    await loader.load();
+    active = "a";
+    fetchSnapshot.mockResolvedValueOnce({
+      ...snapshot("a"),
+      revision: "externally-changed",
+    });
+    const pending = loader.load(undefined, true);
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await pending;
+    expect(get(settingsObject)).toEqual({ image_format: "webp" });
+    expect(get(settingsConflictBlocked)).toBe(true);
+    expect(get(alertObject).message).toContain("refresh canceled");
   });
 });

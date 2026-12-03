@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
 
 // outside CEP lib/cep/node exports empty objects; the MCP build swaps in Node
 vi.mock("../../js/lib/cep/node", async () => ({
@@ -16,6 +17,12 @@ import {
   unmatchedSelectors,
   validateStyles,
 } from "../styles";
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  for (const dir of tempDirs.splice(0))
+    fs.rmSync(dir, { recursive: true, force: true });
+});
 
 const presets = listPresets();
 
@@ -282,9 +289,8 @@ describe("tools against a fake Illustrator", () => {
     expect(result.styleText).toMatch(
       /color: red[\s\S]*shadow-gouda\(#111111\)/,
     );
-    expect(calls.at(-1)).toMatch(
-      /A\.setVariable\("css-settings", \{"styleText":".*shadow-gouda/,
-    );
+    expect(calls.at(-1)).toContain("A.setSettingsTransaction(");
+    expect(calls.at(-1)).toContain("shadow-gouda(#111111)");
   });
 
   it("rejects bad styles before anything is exported or saved", async () => {
@@ -303,10 +309,9 @@ describe("tools against a fake Illustrator", () => {
   });
 
   it("warns about a selector that matches nothing in the exported component", async () => {
-    const fs = await import("node:fs");
-    const os = await import("node:os");
     const path = await import("node:path");
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "styles-"));
+    const dir = fs.mkdtempSync(path.join(process.cwd(), ".styles-test-"));
+    tempDirs.push(dir);
     const svelte = path.join(dir, "c.svelte");
     fs.writeFileSync(svelte, '<p id="g-real">x</p>');
     const { run } = fake({}, () => ({

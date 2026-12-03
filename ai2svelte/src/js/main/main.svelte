@@ -3,9 +3,7 @@
   import { onMount } from "svelte";
   import {
     settingsObject,
-    settingsDocumentIdentity,
     styles,
-    updateInProgress,
     ai2svelteInProgress,
     savedSettings,
     savedStyles,
@@ -20,7 +18,6 @@
 
   // BOLT IMPORTS
   import { csi } from "../lib/utils/bolt";
-  import { version } from "../../shared/shared";
 
   // STYLE IMPORT
   import "./index.scss";
@@ -35,7 +32,6 @@
   import {
     loadUserPreferences,
     readFile,
-    saveSettings,
     settingsEqual,
     writeFile,
   } from "./utils/utils";
@@ -65,7 +61,6 @@
 
   let splashScreen: boolean = $state(false);
   let activeTab: string = $state("HOME");
-  let previousSettings: SettingsObject | undefined = $state();
   let textTab = $state<{ confirmLeave: () => boolean }>();
   const documentSettings = createDocumentSettingsLoader();
   const refreshSettings = (restoreCache = false) =>
@@ -151,7 +146,6 @@
         console.error("[ai2svelte] performPrecheck failed:", err);
       });
 
-      previousSettings = { ...$settingsObject };
       splashScreen = true;
     } else {
       // No Illustrator host: seed defaults so the tabs render in a browser
@@ -172,28 +166,6 @@
       }
       if (window.cep && textPreview.active && !textPreview.busy) {
         void returnToOriginal();
-      }
-
-      // Save settings on panel unload if they changed.
-      // Note: in a CEP runtime the panel is rarely truly unloaded,
-      // but this acts as a safety net for browser testing.
-      if (
-        window.cep &&
-        !$updateInProgress &&
-        !textPreview.active &&
-        !textPreview.busy &&
-        !textPreview.blocked
-      ) {
-        if (
-          JSON.stringify(previousSettings) !== JSON.stringify($settingsObject)
-        ) {
-          saveSettings(
-            $settingsObject,
-            { styleText: $styles?.root?.toString() },
-            version,
-            $settingsDocumentIdentity,
-          );
-        }
       }
     };
   });
@@ -238,7 +210,7 @@
     {:else if activeTab === "SETTINGS"}
       <Settings />
     {:else if activeTab === "CHANGES"}
-      <Changes />
+      <Changes {refreshSettings} />
     {:else if activeTab === "TEXT"}
       <Text bind:this={textTab} />
     {/if}

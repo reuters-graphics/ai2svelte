@@ -6,9 +6,11 @@ export interface DocumentSettingsSnapshot {
   css: unknown;
   version: unknown;
   lastSaved: unknown;
+  revision?: string;
 }
 
 export const DOCUMENT_CHANGED_ERROR = "DocumentChangedError";
+export const SAVE_CONSENT_CANCELLED_ERROR = "SaveConsentCancelledError";
 
 export function isDocumentChangedError(
   error: unknown,

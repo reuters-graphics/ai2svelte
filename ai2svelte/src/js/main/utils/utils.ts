@@ -13,6 +13,7 @@ import postcss from "postcss";
 import { parseCSS } from "./cssUtils";
 import type { SettingsObject } from "../Tabs/types";
 import type { DocumentSettingsSnapshot } from "../../../shared/documentSettings";
+import type { ExportManifest } from "../../../shared/exportManifest";
 
 const userDataPath = window.cep ? csi.getSystemPath("userData") : "";
 
@@ -80,21 +81,48 @@ export async function saveSettings(
   styleSettings: { styleText?: string },
   version: string,
   expectedSettingsIdentity?: string,
-): Promise<boolean> {
-  if (!window.cep) return true;
-  const setVariable = (key: string, value: unknown) =>
-    expectedSettingsIdentity === undefined
-      ? evalTS("setVariable", key, value)
-      : evalTS("setVariable", key, value, expectedSettingsIdentity);
-  const results = await Promise.all(
-    [
-      setVariable("ai-settings", aiSettings),
-      setVariable("css-settings", styleSettings),
-      setVariable("version", { version }),
-      setVariable("lastSaved", { time: Date.now() }),
-    ].map((p) => p.catch(() => false)),
-  );
-  return results.every((r) => r === true);
+  expectedRevision?: string,
+  expectedSavedPath?: string,
+  manifest?: ExportManifest | null,
+): Promise<{ state: "unchanged" | "committed" | "unknown"; reason?: string }> {
+  if (!window.cep) return { state: "committed" };
+  const values: Record<string, unknown> = {
+    "ai-settings": aiSettings,
+    "css-settings": styleSettings,
+    version: { version },
+    lastSaved: { time: Date.now() },
+  };
+  if (manifest) values["ai2svelte-export-manifest"] = manifest;
+  let result: unknown;
+  try {
+    result = await evalTS(
+      "setSettingsTransaction",
+      values,
+      expectedSettingsIdentity,
+      expectedRevision,
+      expectedSavedPath,
+    );
+  } catch (error) {
+    return {
+      state: "unknown",
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+  if (
+    result &&
+    typeof result === "object" &&
+    "state" in result &&
+    ["unchanged", "committed", "unknown"].includes(String(result.state))
+  ) {
+    return result as {
+      state: "unchanged" | "committed" | "unknown";
+      reason?: string;
+    };
+  }
+  return {
+    state: "unknown",
+    reason: "The metadata write could not be verified.",
+  };
 }
 
 export const myTheme = EditorView.theme(
@@ -329,9 +357,7 @@ export async function fetchSettings(snapshot: DocumentSettingsSnapshot) {
     throw new Error("The document's saved styles are invalid.");
   }
   const stylesAST = await parseCSS(
-    Object.keys(fetchedSettings).length && "styleText" in css
-      ? String(css.styleText)
-      : "",
+    "styleText" in css ? String(css.styleText) : "",
   );
   const savedAt = snapshot.lastSaved;
   const time =

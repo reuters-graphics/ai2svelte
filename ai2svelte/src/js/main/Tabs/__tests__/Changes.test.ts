@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import postcss from "postcss";
@@ -9,11 +9,17 @@ import {
   savedStyles,
   styles,
   updateInProgress,
+  settingsDocumentIdentity,
+  documentSettingsRevision,
 } from "../../stores";
+import { evalTS } from "../../../__mocks__/bolt";
 
 describe("Changes summary", () => {
   beforeEach(async () => {
     updateInProgress.set(false);
+    settingsDocumentIdentity.set("session-a");
+    documentSettingsRevision.set("revision-a");
+    vi.clearAllMocks();
     savedSettings.set({});
     settingsObject.set({});
     savedStyles.set(await postcss().process("", { from: undefined }));
@@ -123,5 +129,96 @@ describe("Changes summary", () => {
       "1 addition, 1 deletion",
     );
     expect(container.querySelector(".status-modified")).not.toBeInTheDocument();
+  });
+
+  it("does not mutate on reset cancellation and writes only settings/version atomically", async () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
+    vi.mocked(evalTS).mockResolvedValue("session-a" as never);
+    render(Changes);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset file metadata" }),
+    );
+    expect(evalTS).toHaveBeenCalledTimes(1);
+    expect(evalTS).not.toHaveBeenCalledWith(
+      "setSettingsTransaction",
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("confirms before a same-document atomic reset and refreshes after commit", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    vi.mocked(evalTS).mockImplementation(
+      async (name: string, ...args: unknown[]) => {
+        calls.push(name);
+        if (name === "getSettingsDocumentIdentity") return "session-a";
+        if (name === "setSettingsTransaction") {
+          expect(args[0]).toEqual(
+            expect.objectContaining({
+              "ai-settings": {},
+              version: expect.any(Object),
+            }),
+          );
+          expect(args[0]).not.toHaveProperty("css-settings");
+          return { state: "committed" };
+        }
+        return true;
+      },
+    );
+    const refreshSettings = vi.fn();
+    render(Changes, { refreshSettings });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset file metadata" }),
+    );
+    await vi.waitFor(() =>
+      expect(calls).toEqual([
+        "getSettingsDocumentIdentity",
+        "getSettingsDocumentIdentity",
+        "setSettingsTransaction",
+      ]),
+    );
+    expect(evalTS).toHaveBeenCalledWith(
+      "setSettingsTransaction",
+      expect.any(Object),
+      "session-a",
+      "revision-a",
+    );
+    expect(refreshSettings).toHaveBeenCalledWith(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("does not announce success when the guarded reset fails", async () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    vi.mocked(evalTS).mockImplementation(async (name: string) => {
+      if (name === "getSettingsDocumentIdentity") return "session-a";
+      if (name === "setSettingsTransaction")
+        return { state: "unchanged", reason: "external revision changed" };
+      return true;
+    });
+    const refreshSettings = vi.fn();
+    render(Changes, { refreshSettings });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset file metadata" }),
+    );
+    expect(
+      await screen.findByText(/external revision changed/),
+    ).toBeInTheDocument();
+    expect(refreshSettings).toHaveBeenCalledWith(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("blocks reset while settings are loading or unowned", async () => {
+    updateInProgress.set(true);
+    render(Changes);
+    expect(
+      screen.getByRole("button", { name: "Reset file metadata" }),
+    ).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset file metadata" }),
+    );
+    expect(evalTS).not.toHaveBeenCalled();
   });
 });

@@ -3,9 +3,33 @@
   import Pill from "../../Components/Pill.svelte";
 
   import { stylesState } from "./stylesState.svelte";
-  import { removeSelectorFromResult } from "./utils";
+  import { stringToStyles } from "./utils";
+  import {
+    commitStyles,
+    recordStyleDraft,
+    settingsDocumentIdentity,
+    updateInProgress,
+  } from "../../stores";
+  import type { Root } from "postcss";
 
   let { styles = $bindable() } = $props();
+
+  async function removeSelector(selector: string) {
+    if ($updateInProgress || !styles?.root) return;
+    const identity = $settingsDocumentIdentity;
+    const root = styles.root.clone() as Root;
+    root.walkRules((rule) => {
+      if (rule.selector === selector) rule.remove();
+    });
+    const source = root.toString();
+    const revision = recordStyleDraft(identity, source);
+    await commitStyles(stringToStyles(source), identity, revision);
+    const nextSelector = root.nodes.find((node) => node.type === "rule");
+    stylesState.cssSelector =
+      nextSelector && nextSelector.type === "rule"
+        ? nextSelector.selector || 'p[class^="g-pstyle"]'
+        : 'p[class^="g-pstyle"]';
+  }
 </script>
 
 {#if styles && styles.root?.nodes.length}
@@ -13,22 +37,12 @@
     {#each stylesState.selectors as selector, i (i)}
       <Pill
         name={selector}
+        disabled={$updateInProgress}
         active={selector == stylesState.cssSelector}
         onClick={() => {
           stylesState.cssSelector = selector;
         }}
-        onRemove={async () => {
-          // delete styles[selector];
-          removeSelectorFromResult(styles, selector);
-
-          styles = styles; // trigger reactivity
-
-          // replace identifier with default style
-          const node = styles?.root?.nodes?.[0] || null;
-          if (node && node.type === "rule") {
-            stylesState.cssSelector = node.selector || `p[class^="g-pstyle"]`;
-          }
-        }}
+        onRemove={() => removeSelector(selector)}
       />
     {/each}
   </div>

@@ -13,6 +13,7 @@
     active: boolean;
     delay?: number;
     dataName: string;
+    disabled?: boolean;
     onChange: () => void;
   }
 
@@ -25,6 +26,7 @@
     fillColor,
     backdrop,
     dataName = $bindable(),
+    disabled = false,
     active = $bindable(false),
     onChange = () => {},
     delay = 100,
@@ -59,6 +61,7 @@
 
 {#if mounted}
   <button
+    {disabled}
     class="card card-shadow {active ? 'focused' : ''}"
     style="background-image: url({backdrop});"
     data-name={dataName}
