@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
-import { screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import AiSettings from "../../Tabs/Settings/AiSettings.svelte";
 import userEvent from "@testing-library/user-event";
 import postcss from "postcss";
 import { evalTS } from "../../../__mocks__/bolt";
@@ -510,6 +511,7 @@ describe("document settings switching", () => {
       active = "b";
       fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
       await loader.load();
+      settingsObject.set({ ...get(settingsObject), project_name: "b-draft" });
       active = "a";
       fetchSnapshot.mockResolvedValueOnce({
         ...snapshot("a"),
@@ -528,13 +530,29 @@ describe("document settings switching", () => {
       expect(get(settingsConflictBlocked)).toBe(true);
       expect(get(updateInProgress)).toBe(false);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      const visible = get(settingsObject);
+      render(AiSettings);
+      const textbox = await screen.findByRole("textbox", {
+        name: "project_name",
+      });
+      expect(textbox).toBeDisabled();
+      expect(screen.getByRole("combobox")).toBeDisabled();
+      await fireEvent.input(textbox, { target: { value: "wrong-owner-edit" } });
+      expect(get(settingsObject)).toBe(visible);
+      expect(get(settingsObject).project_name).toBe("b-draft");
 
       fetchSnapshot.mockResolvedValueOnce({
         ...snapshot("a"),
         settings: { image_format: "external" },
         revision: "externally-changed",
       });
-      const again = loader.load(undefined, true);
+      expect(get(alertObject).message).toContain(
+        "editing and export are paused",
+      );
+      expect(get(alertObject).action?.label).toBe(
+        "Resolve saved-settings conflict",
+      );
+      const again = get(alertObject).action!.run();
       await screen.findByRole("dialog");
       await userEvent.click(
         screen.getByRole("button", { name: "Use saved settings" }),
@@ -542,6 +560,7 @@ describe("document settings switching", () => {
       await again;
       expect(get(settingsConflictBlocked)).toBe(false);
       expect(get(settingsObject)).toEqual({ image_format: "external" });
+      expect(get(alertObject).flag).toBe(false);
     });
 
     it("removes the modal and commits nothing when a newer load supersedes it", async () => {
@@ -552,7 +571,10 @@ describe("document settings switching", () => {
       await pending;
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(get(settingsDocumentIdentity)).toBe("b");
-      expect(get(settingsObject)).toEqual({ image_format: "webp" });
+      expect(get(settingsObject)).toEqual({
+        image_format: "webp",
+        project_name: "b-draft",
+      });
       expect(cacheObj.a.settingsObject).toEqual({ image_format: "draft" });
     });
 

@@ -91,6 +91,7 @@ describe("exportDocument against the real native exports (fake Adobe)", () => {
     const result = await exportDocument(run, {
       settings: { inline_svg: true },
     });
+
     expect(result.ok).toBe(true);
     expect(result.persistence).toMatchObject({ state: "committed" });
     expect(main.mock.calls[0][0].settings.show_completion_dialog_box).toBe(
@@ -105,6 +106,35 @@ describe("exportDocument against the real native exports (fake Adobe)", () => {
     expect(userFiles["user-settings.json"]).toEqual({
       fontsConfig: { Playfair: "" },
     });
+  });
+
+  it("MCP's explicit Save As preserves newer saved metadata before the native save", async () => {
+    const { readDocument } = await import("../ai2svelte");
+    const save = vi.fn(() => {
+      adobe.nativeSave();
+      adobe.doc.saved = true;
+    });
+    adobe.doc.saveAs = save;
+    adobe.doc.saved = false;
+    adobe.disk = {
+      ...adobe.disk,
+      ...hidden("ai-settings", { external: true }),
+    };
+    vi.stubGlobal("IllustratorSaveOptions", class {});
+    vi.stubGlobal(
+      "File",
+      class {
+        constructor(public fsName: string) {}
+      },
+    );
+    const result = await readDocument(
+      run,
+      path.join(process.cwd(), "virtual.ai"),
+    );
+    expect(save).toHaveBeenCalledOnce();
+    expect(result.aiSettings).toEqual({ external: true });
+    expect(disk("ai-settings")).toEqual({ external: true });
+    expect(adobe.putCount).toBe(0);
   });
 
   it("refuses a dirty original (never authorizes the engine's own save)", async () => {

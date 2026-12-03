@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import {
     settingsDocumentIdentity,
+    documentLoadEpoch,
     settingsObject,
     updateInProgress,
+    settingsConflictBlocked,
   } from "../../stores";
   import SectionTitle from "../../Components/SectionTitle.svelte";
   import Input from "../../Components/Input.svelte";
@@ -60,11 +62,25 @@
 
   async function refreshTranslationLanguageCount() {
     const generation = ++translationCountGeneration;
+    const owner = $settingsDocumentIdentity;
+    const epoch = $documentLoadEpoch;
+    if (!owner || $updateInProgress || $settingsConflictBlocked) return;
+    const ownsRead = () =>
+      generation === translationCountGeneration &&
+      owner === $settingsDocumentIdentity &&
+      epoch === $documentLoadEpoch &&
+      !$updateInProgress &&
+      !$settingsConflictBlocked;
     try {
       const result = (await evalTS("fetchTextTranslationDocument")) as
-        { data?: unknown } | undefined;
+        { identity?: string; data?: unknown } | undefined;
+      if (
+        !ownsRead() ||
+        (result?.identity !== owner && !result?.identity?.endsWith("#" + owner))
+      )
+        return;
       const store = parseTextTranslationStore(result?.data);
-      if (generation === translationCountGeneration) {
+      if (ownsRead()) {
         hasMultipleLanguages =
           canonicalizeLanguageTags(store.languages).length > 1;
         translationSettingsError = "";
@@ -79,7 +95,7 @@
         }
       }
     } catch (error) {
-      if (generation === translationCountGeneration) {
+      if (ownsRead()) {
         hasMultipleLanguages = false;
         translationSettingsError =
           error instanceof Error ? error.message : String(error);
@@ -91,13 +107,25 @@
     }
   }
 
+  $effect(() => {
+    const owner = $settingsDocumentIdentity;
+    void $documentLoadEpoch;
+    if (owner && !$updateInProgress && !$settingsConflictBlocked)
+      void refreshTranslationLanguageCount();
+  });
+
   onMount(() => {
-    void refreshTranslationLanguageCount();
     const handleDocumentChange = () => {
       void refreshTranslationLanguageCount();
     };
     csi.addEventListener("documentAfterActivate", handleDocumentChange);
     const handleTranslationUpdate = (event: Event) => {
+      if (
+        $updateInProgress ||
+        $settingsConflictBlocked ||
+        !$settingsDocumentIdentity
+      )
+        return;
       const count = (event as CustomEvent<{ languageCount?: number }>).detail
         ?.languageCount;
       if (typeof count === "number") {
@@ -202,9 +230,10 @@
           <CmTextArea
             type="yaml"
             ownerKey={$settingsDocumentIdentity}
-            readonly={$updateInProgress}
+            readonly={$updateInProgress || $settingsConflictBlocked}
             bind:textValue={editableYamlString}
             onUpdate={(e: string) => {
+              if ($updateInProgress || $settingsConflictBlocked) return;
               const next = convertStringToObject(e);
               $settingsObject = next;
             }}

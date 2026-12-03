@@ -11,6 +11,7 @@ import {
   getHiddenData,
   readHiddenDataBundle,
   storeHiddenDataBundle,
+  prepareOriginalMetadataForSave,
 } from "./dataOperations";
 import {
   documentIdentity as getSavedDocumentIdentity,
@@ -372,11 +373,28 @@ export const saveTextTranslations = (
   return { ok: storeHiddenData(TEXT_TRANSLATIONS_KEY, value), identity };
 };
 
+export const prepareOriginalForSave = (
+  expectedSettingsIdentity?: string,
+  expectedRevision?: string,
+) => {
+  if (app) {
+    assertNotTextPreview();
+    assertSettingsDocument(expectedSettingsIdentity);
+    if (String(app.activeDocument.path)) {
+      return prepareOriginalMetadataForSave(
+        app.activeDocument,
+        expectedRevision,
+      );
+    }
+  }
+};
+
 export const runAi2Svelte = (
   settings: Record<string, unknown>,
   expectedIdentity?: string,
   expectedSettingsIdentity?: string,
   allowOriginalSave = false,
+  expectedRevision?: string,
 ) => {
   if (app) {
     assertNotTextPreview();
@@ -386,6 +404,7 @@ export const runAi2Svelte = (
     }
     // the engine saves an unsaved original itself after a successful export
     assertOriginalSaveAllowed(app.activeDocument, allowOriginalSave);
+    prepareOriginalMetadataForSave(app.activeDocument, expectedRevision);
     return main(settings);
   }
 };
@@ -417,6 +436,7 @@ export const saveAndSnapshotDocument = (
   pathPrefix: string,
   expectedSettingsIdentity?: string,
   allowOriginalSave = false,
+  expectedRevision?: string,
 ) => {
   if (app) {
     assertNotTextPreview();
@@ -424,6 +444,7 @@ export const saveAndSnapshotDocument = (
     const doc = app.activeDocument;
     const hadUnsavedEdits = !doc.saved;
     assertOriginalSaveAllowed(doc, allowOriginalSave);
+    prepareOriginalMetadataForSave(doc, expectedRevision);
     if (hadUnsavedEdits) {
       let failure = "";
       try {

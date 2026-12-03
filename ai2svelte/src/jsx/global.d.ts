@@ -7,11 +7,13 @@ declare var JSON: {
 // types-for-adobe's XMPScript.d.ts omits XMPFile and several real XMPConst/
 // XMPMeta members documented in Adobe's XMP Scripting Guide; fill the gaps.
 interface XMPConstConstructor {
-  UNKNOWN: string;
-  OPEN_FOR_READ: string;
-  OPEN_FOR_UPDATE: string;
-  CLOSE_UPDATE_SAFELY: string;
-  ITERATOR_JUST_LEAF_NODES: string;
+  FILE_UNKNOWN: number;
+  OPEN_FOR_READ: number;
+  OPEN_FOR_UPDATE: number;
+  CLOSE_UPDATE_SAFELY: number;
+  ITERATOR_JUST_LEAFNODES: number;
+  APPEND_ALL_PROPERTIES: number;
+  APPEND_REPLACE_OLD_VALUES: number;
 }
 
 interface XMPIteratorInstance {
@@ -19,7 +21,11 @@ interface XMPIteratorInstance {
 }
 
 interface XMPMetaInstance {
-  iterator(options?: string): XMPIteratorInstance;
+  iterator(
+    options?: number,
+    schemaNS?: string,
+    propName?: string,
+  ): XMPIteratorInstance;
 }
 
 interface XMPMetaConstructor {
@@ -29,11 +35,20 @@ interface XMPMetaConstructor {
 interface XMPFileInstance {
   getXMP(): XMPMetaInstance;
   putXMP(meta: XMPMetaInstance): void;
-  closeFile(closeFlags?: string): void;
+  closeFile(closeFlags?: number): void;
 }
 
 interface XMPFileConstructor {
-  new (path: string, format: string, openFlags: string): XMPFileInstance;
+  new (path: string, format: number, openFlags: number): XMPFileInstance;
 }
 
 declare const XMPFile: XMPFileConstructor;
+
+interface XMPUtilsConstructor {
+  appendProperties(
+    source: XMPMetaInstance,
+    destination: XMPMetaInstance,
+    options?: number,
+  ): void;
+}
+declare const XMPUtils: XMPUtilsConstructor | undefined;

@@ -254,7 +254,8 @@ export async function readDocument(
     }
     // Folder.create fails through symlinks (e.g. /tmp), so make it here
     fs.mkdirSync(path.dirname(saveAs), { recursive: true });
-    save = `var o = new IllustratorSaveOptions(); o.pdfCompatible = false;
+    save = `A.prepareOriginalForSave(A.getSettingsDocumentIdentity());
+var o = new IllustratorSaveOptions(); o.pdfCompatible = false;
 doc.saveAs(new File(${literal(saveAs)}), o);`;
   }
   const doc = await run(`
@@ -458,7 +459,7 @@ export async function exportDocument(
   // saved it (that is the caller's explicit consent for this file).
   const result = validateEngineResult(
     await run(
-      `return A.runAi2Svelte(${literal(arg)}, ${literal(doc.identity)}, ${literal(doc.sessionIdentity)}, false);`,
+      `return A.runAi2Svelte(${literal(arg)}, ${literal(doc.identity)}, ${literal(doc.sessionIdentity)}, false, ${literal(doc.revision)});`,
       timeoutSeconds + 60,
     ),
   );

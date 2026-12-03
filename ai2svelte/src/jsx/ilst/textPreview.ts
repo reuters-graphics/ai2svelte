@@ -4,7 +4,11 @@ import {
   TEXT_TRANSLATIONS_KEY,
   type TextTranslationStore,
 } from "../../shared/textTranslations";
-import { getHiddenData, storeHiddenData } from "./dataOperations";
+import {
+  getHiddenData,
+  storeHiddenData,
+  prepareOriginalMetadataForSave,
+} from "./dataOperations";
 import { documentIdentity, isDocumentOpen } from "./documentIdentity";
 import { namedError } from "./namedError";
 import {
@@ -267,6 +271,7 @@ export function beginTextPreview(
   expectedIdentity: string,
   language: string,
   allowOriginalSave = false,
+  expectedRevision?: string,
 ) {
   const progress = { phase: "checking preview ownership" };
   try {
@@ -275,6 +280,7 @@ export function beginTextPreview(
       language,
       allowOriginalSave,
       progress,
+      expectedRevision,
     );
   } catch (error) {
     if (session && !session.preview) endTextPreview();
@@ -300,6 +306,7 @@ function createTextPreview(
   language: string,
   allowOriginalSave: boolean,
   progress: { phase: string },
+  expectedRevision?: string,
 ) {
   if (session) {
     const current = requireSource();
@@ -327,6 +334,7 @@ function createTextPreview(
         );
       }
       progress.phase = "saving the original";
+      prepareOriginalMetadataForSave(source, expectedRevision);
       let saveFailure = "";
       try {
         source.save();
@@ -343,9 +351,13 @@ function createTextPreview(
       }
       progress.phase = "checking the saved original";
     }
+    if (!expectedIdentity || documentIdentity(source) !== expectedIdentity) {
+      throw namedError(
+        DOCUMENT_CHANGED_ERROR,
+        "The active document changed before the preview copy could be made.",
+      );
+    }
     if (
-      !expectedIdentity ||
-      documentIdentity(source) !== expectedIdentity ||
       !source.saved ||
       String(source.name).toLowerCase().slice(-3) !== ".ai"
     ) {

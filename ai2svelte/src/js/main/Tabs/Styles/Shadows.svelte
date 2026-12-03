@@ -6,6 +6,7 @@
     userShadowsBaked,
     commitStyles,
     updateInProgress,
+    settingsConflictBlocked,
     settingsDocumentIdentity,
     recordStyleDraft,
     latestStyleRoot,
@@ -38,7 +39,7 @@
     shadowName: string,
     operation: boolean,
   ): Promise<void> {
-    if ($updateInProgress || !$styles?.root) return;
+    if ($updateInProgress || $settingsConflictBlocked || !$styles?.root) return;
     const identity = $settingsDocumentIdentity;
     const root = latestStyleRoot(identity);
     if (!root) return;
@@ -143,7 +144,7 @@
   {#each allShadows as shadow, index (shadow.id)}
     <ShadowCard
       name={shadow.id}
-      disabled={$updateInProgress}
+      disabled={$updateInProgress || $settingsConflictBlocked}
       shadow={shadow.shadow}
       specimen={stylesState.specimen}
       specimenWeight={stylesState.specimenWeight}

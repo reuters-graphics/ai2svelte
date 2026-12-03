@@ -7,6 +7,7 @@
     userAnimations,
     commitStyles,
     updateInProgress,
+    settingsConflictBlocked,
     settingsDocumentIdentity,
     recordStyleDraft,
     latestStyleRoot,
@@ -43,7 +44,7 @@
     animationRule: string,
     operation: boolean,
   ): Promise<void> {
-    if ($updateInProgress || !$styles?.root) return;
+    if ($updateInProgress || $settingsConflictBlocked || !$styles?.root) return;
     const identity = $settingsDocumentIdentity;
     const root = latestStyleRoot(identity);
     if (!root) return;
@@ -193,7 +194,7 @@
 <div class="card-container content-item">
   {#each allAnimations as animation, index (index)}
     <AnimationCard
-      disabled={$updateInProgress}
+      disabled={$updateInProgress || $settingsConflictBlocked}
       name={animation.name}
       animationArguments={animation.arguments}
       bind:active={animation.active}

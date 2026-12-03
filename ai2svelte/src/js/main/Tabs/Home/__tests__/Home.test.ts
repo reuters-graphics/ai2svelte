@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import postcss from "postcss";
+import * as Svelte from "svelte";
 import Home from "../Home.svelte";
 import { evalTS } from "../../../../__mocks__/bolt";
 import {
@@ -43,6 +44,38 @@ const hostAnswers =
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Home template export document protection", () => {
+  it.each(["fetchTextTranslationDocument", "getSettingsDocumentIdentity"])(
+    "notifies a rejected %s read and writes or exports nothing",
+    async (failedRead) => {
+      const mount = vi.spyOn(Svelte, "mount");
+      evalTS.mockImplementation(async (name: string) => {
+        if (name === failedRead) throw new Error("context read failed");
+        return hostAnswers()(name);
+      });
+      render(Home);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Export as template" }),
+      );
+      await vi.waitFor(() =>
+        expect(mount).toHaveBeenCalledWith(
+          expect.any(Function),
+          expect.objectContaining({
+            props: expect.objectContaining({
+              message: expect.stringMatching(
+                /Error preparing template.*context read failed/,
+              ),
+            }),
+          }),
+        ),
+      );
+      expect(
+        evalTS.mock.calls.some(
+          ([name]) =>
+            name === "setSettingsTransaction" || name === "exportAsTemplate",
+        ),
+      ).toBe(false);
+    },
+  );
   it("does not export a template when guarded settings persistence fails", async () => {
     evalTS.mockResolvedValue(false);
     const refreshSettings = vi.fn();

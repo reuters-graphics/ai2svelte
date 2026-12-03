@@ -274,6 +274,7 @@ describe("RunButton", () => {
         "/project/map.ai",
         "session-1",
         false,
+        expect.any(String),
       );
       expect(evalTS).toHaveBeenCalledWith(
         "setSettingsTransaction",
@@ -303,6 +304,7 @@ describe("RunButton", () => {
         "/project/map.ai",
         "session-1",
         false,
+        expect.any(String),
       );
     });
 

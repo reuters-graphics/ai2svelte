@@ -90,6 +90,10 @@ export const styleDrafts: Record<string, { text: string; revision: number }> =
 // and deleted, so a slow parse from an older edit can never match a newer one.
 const styleRevisionCounters: Record<string, number> = {};
 
+export function isLatestStyleRevision(identity: string, revision: number) {
+  return styleRevisionCounters[identity] === revision;
+}
+
 // Bumped whenever a draft appears or disappears so the cache re-derives and
 // a pending (not yet parsed) edit counts as unsaved work.
 export const styleDraftTick = writable(0);
@@ -187,7 +191,9 @@ export async function commitStyles(
   ) {
     styles.set(result);
     clearStyleDraft(expectedIdentity, revision);
+    return true;
   }
+  return false;
 }
 
 // Per-document cache keyed by open-document session, including unsaved documents.

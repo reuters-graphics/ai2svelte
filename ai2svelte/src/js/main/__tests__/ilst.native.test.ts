@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeAdobe, hidden } from "../../__tests__/helpers/fakeAdobe";
+import {
+  FakeAdobe,
+  hidden,
+  hiddenOf,
+  otherProp,
+  otherOf,
+} from "../../__tests__/helpers/fakeAdobe";
 
 // Isolated native tests: the real ilst.ts / documentIdentity / dataOperations
 // run against fake Adobe globals. The conversion engine and the language
@@ -175,6 +181,104 @@ describe("native document identity, consent and transaction guards (fake Adobe)"
   });
 
   describe("runAi2Svelte", () => {
+    function savingAdobe() {
+      const adobe = new FakeAdobe({
+        ...hidden("ai-settings", { old: true }),
+        ...hidden("css-settings", { styleText: ".saved { color: red; }" }),
+        ...hidden("version", { version: "1.0.9" }),
+        ...hidden("lastSaved", { time: 1 }),
+      }).install();
+      docA = adobe.doc as unknown as Doc;
+      docA.saved = false;
+      docA.artboards = [];
+      docA.layers = [];
+      docA.fullName.copy = vi.fn(() => true);
+      docA.save = vi.fn(() => {
+        adobe.nativeSave();
+        docA.saved = true;
+      });
+      return adobe;
+    }
+
+    it("consented snapshot save preserves newer saved metadata instead of the open-time packet", () => {
+      const adobe = savingAdobe();
+      adobe.disk = {
+        ...adobe.disk,
+        ...hidden("ai-settings", { external: true }),
+        ...otherProp("complex", { array: ["disk"], qualifier: "kept" }),
+      };
+      const owner = ilst.getSettingsDocumentIdentity();
+      ilst.saveAndSnapshotDocument("/virtual/", owner, true);
+      expect(docA.save).toHaveBeenCalledOnce();
+      expect(hiddenOf(adobe.disk, "ai-settings")).toEqual({ external: true });
+      expect(otherOf(adobe.disk, "complex")).toEqual({
+        array: ["disk"],
+        qualifier: "kept",
+      });
+      expect(adobe.putCount).toBe(0);
+    });
+
+    it("an external revision change after preflight refuses the save and engine before any mutation", () => {
+      const adobe = savingAdobe();
+      const owner = ilst.getSettingsDocumentIdentity();
+      const revision = ilst.fetchDocumentSettings()!.revision;
+      adobe.disk = {
+        ...adobe.disk,
+        ...hidden("ai-settings", { external: true }),
+      };
+      expect(
+        names(() =>
+          ilst.saveAndSnapshotDocument("/virtual/", owner, true, revision),
+        ),
+      ).toBe("DocumentChangedError");
+      expect(
+        names(() => ilst.runAi2Svelte({}, undefined, owner, true, revision)),
+      ).toBe("DocumentChangedError");
+      expect(docA.save).not.toHaveBeenCalled();
+      expect(docA.fullName.copy).not.toHaveBeenCalled();
+      expect(adobe.memoryWrites).toBe(0);
+      expect(main).not.toHaveBeenCalled();
+    });
+
+    it("an engine failure after the agreed artwork pre-save keeps the saved metadata tuple", () => {
+      const adobe = savingAdobe();
+      adobe.disk = {
+        ...adobe.disk,
+        ...hidden("ai-settings", { external: true }),
+      };
+      const owner = ilst.getSettingsDocumentIdentity();
+      ilst.saveAndSnapshotDocument("/virtual/", owner, true);
+      main.mockImplementationOnce(() => {
+        docA.save(); // realistic engine save writes the whole XMPString
+        throw new Error("engine failed");
+      });
+      expect(() => ilst.runAi2Svelte({}, undefined, owner, true)).toThrow(
+        "engine failed",
+      );
+      expect(hiddenOf(adobe.disk, "ai-settings")).toEqual({ external: true });
+      expect(hiddenOf(adobe.disk, "css-settings")).toEqual({
+        styleText: ".saved { color: red; }",
+      });
+      expect(hiddenOf(adobe.disk, "version")).toEqual({ version: "1.0.9" });
+      expect(hiddenOf(adobe.disk, "lastSaved")).toEqual({ time: 1 });
+      expect(adobe.putCount).toBe(0);
+    });
+
+    it("the direct engine entry prepares the current saved tuple before the engine's own save", () => {
+      const adobe = savingAdobe();
+      adobe.disk = {
+        ...adobe.disk,
+        ...hidden("ai-settings", { external: true }),
+      };
+      const owner = ilst.getSettingsDocumentIdentity();
+      main.mockImplementationOnce(() => {
+        docA.save();
+        return { errors: [] };
+      });
+      ilst.runAi2Svelte({}, undefined, owner, true);
+      expect(hiddenOf(adobe.disk, "ai-settings")).toEqual({ external: true });
+    });
+
     it("never reaches the engine's own save for a dirty original without consent (clean preflight, then dirty)", () => {
       const session = ilst.getSettingsDocumentIdentity();
       expect(ilst.getDocumentSaveState(session)!.saved).toBe(true); // clean preflight

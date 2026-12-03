@@ -245,6 +245,7 @@ export async function withSnapshot<T>(
   run: () => Promise<T>,
   expectedSettingsIdentity?: string,
   allowOriginalSave = false,
+  expectedRevision?: string,
 ): Promise<T> {
   lastSnap = undefined;
   if (window.cep) {
@@ -260,6 +261,8 @@ export async function withSnapshot<T>(
               prefix,
               expectedSettingsIdentity,
               allowOriginalSave,
+              ...((expectedRevision === undefined ? [] : [expectedRevision]) as
+                [] | [string]),
             );
       logEvent("snapshot", snap);
       lastSnap = snap;

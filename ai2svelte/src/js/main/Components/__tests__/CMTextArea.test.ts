@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
-import { undo, redo } from "@codemirror/commands";
+import { undo, redo, insertNewlineAndIndent } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { Transaction } from "@codemirror/state";
+import { EditorState, Transaction } from "@codemirror/state";
 import CMTextArea from "../CMTextArea.svelte";
 
 const emptyRectList = Object.assign(new Array<DOMRect>(), {
@@ -13,6 +13,46 @@ Range.prototype.getClientRects = () => emptyRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 describe("CMTextArea", () => {
+  it("readonly rejects commands and raw edits, and never emits a callback even if transaction filters are bypassed", async () => {
+    const update = vi.fn();
+    const view = render(CMTextArea, {
+      textValue: "owned draft",
+      ownerKey: "a",
+      type: "yaml",
+      readonly: true,
+      onUpdate: update,
+    });
+    const editor = EditorView.findFromDOM(
+      view.container.querySelector(".cm-editor") as HTMLElement,
+    )!;
+    expect(editor.state.facet(EditorState.readOnly)).toBe(true);
+    expect(insertNewlineAndIndent(editor)).toBe(false);
+    editor.dispatch({
+      changes: { from: 0, insert: "blocked" },
+      annotations: Transaction.userEvent.of("input.type"),
+    });
+    expect(editor.state.doc.toString()).toBe("owned draft");
+    editor.dispatch({
+      changes: { from: 0, insert: "unfiltered" },
+      filter: false,
+      annotations: Transaction.userEvent.of("input.type"),
+    });
+    expect(update).not.toHaveBeenCalled();
+    await view.rerender({
+      textValue: "owned draft",
+      ownerKey: "a",
+      type: "yaml",
+      readonly: false,
+      onUpdate: update,
+    });
+    await waitFor(() => {
+      const next = EditorView.findFromDOM(
+        view.container.querySelector(".cm-editor") as HTMLElement,
+      )!;
+      expect(next.state.doc.toString()).toBe("owned draft");
+      expect(next.state.readOnly).toBe(false);
+    });
+  });
   it("shows a setting's default in its autocomplete info", async () => {
     const user = userEvent.setup();
     const { container } = render(CMTextArea, {

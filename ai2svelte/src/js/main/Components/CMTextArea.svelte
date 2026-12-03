@@ -6,6 +6,7 @@
     Compartment,
     Prec,
     Transaction,
+    EditorState,
   } from "@codemirror/state";
   import { EditorView, keymap } from "@codemirror/view";
   import type { EditorViewConfig } from "@codemirror/view";
@@ -151,7 +152,8 @@
     }
 
     const updateListener = EditorView.updateListener.of((cmUpdate) => {
-      if (!active || owner !== ownerKey || !cmUpdate.docChanged) return;
+      if (!active || readonly || owner !== ownerKey || !cmUpdate.docChanged)
+        return;
       if (cmUpdate.transactions.some((tr) => tr.annotation(externalUpdate)))
         return;
       const value = cmUpdate.state.doc.toString();
@@ -194,6 +196,14 @@
         ),
         updateListener,
         EditorView.editable.of(!isReadonly),
+        EditorState.readOnly.of(isReadonly),
+        EditorState.transactionFilter.of((transaction) =>
+          transaction.docChanged &&
+          (readonly || transaction.startState.readOnly) &&
+          !transaction.annotation(externalUpdate)
+            ? []
+            : transaction,
+        ),
         themeConfig.of([getTheme(userData.theme)]),
         mode == "yaml" ? [StreamLanguage.define(properties)] : sass(),
         autoCompletionTokens

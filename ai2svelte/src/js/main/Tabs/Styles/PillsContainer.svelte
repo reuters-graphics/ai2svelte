@@ -10,13 +10,17 @@
     latestStyleRoot,
     settingsDocumentIdentity,
     updateInProgress,
+    settingsConflictBlocked,
+    documentLoadEpoch,
+    isLatestStyleRevision,
   } from "../../stores";
 
   let { styles = $bindable() } = $props();
 
   async function removeSelector(selector: string) {
-    if ($updateInProgress || !styles?.root) return;
+    if ($updateInProgress || $settingsConflictBlocked || !styles?.root) return;
     const identity = $settingsDocumentIdentity;
+    const epoch = $documentLoadEpoch;
     const root = latestStyleRoot(identity);
     if (!root) return;
     root.walkRules((rule) => {
@@ -24,7 +28,16 @@
     });
     const source = root.toString();
     const revision = recordStyleDraft(identity, source);
-    await commitStyles(stringToStyles(source), identity, revision);
+    if (!(await commitStyles(stringToStyles(source), identity, revision)))
+      return;
+    if (
+      identity !== $settingsDocumentIdentity ||
+      epoch !== $documentLoadEpoch ||
+      $updateInProgress ||
+      $settingsConflictBlocked ||
+      !isLatestStyleRevision(identity, revision)
+    )
+      return;
     const nextSelector = root.nodes.find((node) => node.type === "rule");
     stylesState.cssSelector =
       nextSelector && nextSelector.type === "rule"
@@ -38,7 +51,7 @@
     {#each stylesState.selectors as selector, i (i)}
       <Pill
         name={selector}
-        disabled={$updateInProgress}
+        disabled={$updateInProgress || $settingsConflictBlocked}
         active={selector == stylesState.cssSelector}
         onClick={() => {
           stylesState.cssSelector = selector;

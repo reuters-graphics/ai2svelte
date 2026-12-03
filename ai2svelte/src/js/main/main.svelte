@@ -1,6 +1,6 @@
 <script lang="ts">
   // SVELTE IMPORTS
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     settingsObject,
     styles,
@@ -14,6 +14,7 @@
     unsavedChanges,
     alertObject,
     cache,
+    updateInProgress,
   } from "./stores";
 
   // BOLT IMPORTS
@@ -129,14 +130,37 @@
     fetchStyleJSONs();
   }
 
+  let mounted = $state(false);
+  let pendingActivation = $state(false);
+  function deferActivation() {
+    documentSettings.invalidate();
+    pendingActivation = true;
+    $updateInProgress = true;
+  }
+
+  $effect(() => {
+    if (
+      mounted &&
+      pendingActivation &&
+      !$ai2svelteInProgress &&
+      !textPreview.busy
+    ) {
+      pendingActivation = false;
+      untrack(() => void documentSettings.load(reconcileTextPreview));
+    }
+  });
+
   onMount(() => {
+    mounted = true;
     const unsubscribeCache = cache.subscribe(() => {});
     const handlePreviewEnd = () => {
-      void documentSettings.load();
+      deferActivation();
     };
     const handleDocumentChange = () => {
-      if ($ai2svelteInProgress) return;
-      void documentSettings.load(reconcileTextPreview);
+      // Native conversion and preview confirmation can emit activations
+      // while their ownership is unsettled. Remember the event, block edits,
+      // and reconcile the final native document once the busy work ends.
+      deferActivation();
     };
     window.addEventListener("text-preview-ended", handlePreviewEnd);
     if (window.cep) {
@@ -158,6 +182,7 @@
     }
 
     return () => {
+      mounted = false;
       documentSettings.invalidate();
       unsubscribeCache();
       window.removeEventListener("text-preview-ended", handlePreviewEnd);

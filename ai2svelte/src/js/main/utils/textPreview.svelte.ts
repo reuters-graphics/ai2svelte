@@ -1,6 +1,8 @@
 import { evalTS } from "../../lib/utils/bolt";
 import type { TextPreviewStatus } from "../../../shared/textPreview";
 import { authorizeOriginalSave } from "./saveConsent";
+import { get } from "svelte/store";
+import { documentSettingsRevision, settingsDocumentIdentity } from "../stores";
 
 export const textPreview = $state({
   active: false,
@@ -62,9 +64,20 @@ export async function selectPreviewLanguage(
   textPreview.busy = true;
   textPreview.error = "";
   try {
+    const owner = get(settingsDocumentIdentity);
+    const revision =
+      identity === owner || identity.endsWith("#" + owner)
+        ? get(documentSettingsRevision)
+        : undefined;
     const allowOriginalSave = await authorizeOriginalSave(identity, "preview");
     commit(
-      await evalTS("beginTextPreview", identity, language, allowOriginalSave),
+      await evalTS(
+        "beginTextPreview",
+        identity,
+        language,
+        allowOriginalSave,
+        ...((revision === undefined ? [] : [revision]) as [] | [string]),
+      ),
     );
     return true;
   } catch (error) {

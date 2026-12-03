@@ -43,6 +43,7 @@
     flushStyleDraft,
     styleDrafts,
     styleDraftTick,
+    settingsConflictBlocked,
   } from "../../stores";
 
   // OTHER LIB IMPORTS
@@ -159,7 +160,8 @@
         clearTimeout(styleTimer);
         styleTimer = undefined;
       }
-      if (styleDrafts[owner]) void flushStyleDraft(owner);
+      const currentOwner = $settingsDocumentIdentity;
+      if (styleDrafts[currentOwner]) void flushStyleDraft(currentOwner);
     };
   });
 
@@ -202,7 +204,7 @@
 
   function queueStyleUpdate(string: string): void {
     const identity = $settingsDocumentIdentity;
-    if (!identity || $updateInProgress) return;
+    if (!identity || $updateInProgress || $settingsConflictBlocked) return;
     const revision = recordStyleDraft(identity, string);
     if (styleTimer) clearTimeout(styleTimer);
     styleTimer = setTimeout(() => {
@@ -250,7 +252,9 @@
     <Input label="Selector" type="text" bind:value={stylesState.cssSelector} />
   </div>
 
-  <ExtraConfigs {activeTab} {activeFormat} />
+  {#if !$updateInProgress && !$settingsConflictBlocked}
+    <ExtraConfigs {activeTab} {activeFormat} />
+  {/if}
 
   <div class="styles-card">
     <SectionTabBar
@@ -280,7 +284,7 @@
             bind:textValue={editableCssString}
             type="css"
             ownerKey={$settingsDocumentIdentity}
-            readonly={$updateInProgress}
+            readonly={$updateInProgress || $settingsConflictBlocked}
             onUpdate={(e: string) => {
               queueStyleUpdate(e);
               getStyleIdentifier();

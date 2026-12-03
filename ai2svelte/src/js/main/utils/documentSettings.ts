@@ -177,7 +177,11 @@ export function createDocumentSettingsLoader() {
             alertObject.set({
               flag: true,
               message:
-                "Settings refresh canceled. Resolve the saved-settings conflict before exporting.",
+                "Settings refresh canceled. Document editing and export are paused until the saved-settings conflict is resolved.",
+              action: {
+                label: "Resolve saved-settings conflict",
+                run: () => this.load(beforeLoad, restoreCache),
+              },
             });
             settingsConflictBlocked.set(true);
             updateInProgress.set(false);
@@ -225,7 +229,8 @@ export function createDocumentSettingsLoader() {
           if (
             get(alertObject).message.startsWith(
               "Could not load document settings:",
-            )
+            ) ||
+            get(alertObject).message.startsWith("Settings refresh canceled.")
           ) {
             alertObject.set({ flag: false, message: "" });
           }

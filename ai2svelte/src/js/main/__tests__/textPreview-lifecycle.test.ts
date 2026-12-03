@@ -13,6 +13,8 @@ import {
   settingsDocumentIdentity,
   settingsObject,
   styleDrafts,
+  ai2svelteInProgress,
+  updateInProgress,
 } from "../stores";
 import { userPreferences } from "../state.svelte";
 
@@ -65,6 +67,7 @@ describe("root preview lifecycle", () => {
     });
     for (const key of Object.keys(cacheObj)) delete cacheObj[key];
     docName.set("");
+    ai2svelteInProgress.set(false);
     settingsObject.set({});
     evalTS.mockImplementation(async (name: string) => {
       if (name === "getTextPreviewStatus")
@@ -81,6 +84,7 @@ describe("root preview lifecycle", () => {
           css: {},
           version: {},
           lastSaved: {},
+          revision: "revision-source",
         };
       if (name === "getSettingsDocumentIdentity") return "source";
       if (name === "getActiveDocumentsNames") return ["source.ai"];
@@ -141,6 +145,92 @@ describe("root preview lifecycle", () => {
     await screen.findByText(/Temporary preview/);
     return result;
   }
+
+  async function deferredActivation() {
+    render(Main);
+    await waitFor(() => expect(get(settingsDocumentIdentity)).toBe("source"));
+    let native = "source";
+    const original = evalTS.getMockImplementation()!;
+    evalTS.mockImplementation(async (name: string, ...args: unknown[]) => {
+      if (name === "getSettingsDocumentIdentity") return native;
+      if (name === "fetchDocumentSettings")
+        return {
+          identity: native,
+          name: `${native}.ai`,
+          openIdentities: ["source", "b"],
+          settings: { image_format: "png" },
+          css: {},
+          version: {},
+          lastSaved: {},
+          revision: `revision-${native}`,
+        };
+      return original(name, ...args);
+    });
+    const activate = () => {
+      for (const [name, callback] of csi.addEventListener.mock.calls) {
+        if (name === "documentAfterActivate") callback();
+      }
+    };
+    return {
+      activate,
+      setNative: (owner: string) => {
+        native = owner;
+      },
+    };
+  }
+
+  it("restores B's dirty draft after an activation deferred during Run busy", async () => {
+    const { activate, setNative } = await deferredActivation();
+    settingsObject.set({ project_name: "a-draft" });
+    cacheObj.b = {
+      settingsObject: { project_name: "b-draft" },
+      styles: undefined,
+      dirty: true,
+      baselineRevision: "revision-b",
+      baselineSettings: { image_format: "png" },
+      baselineStyleText: "",
+    };
+    ai2svelteInProgress.set(true);
+    setNative("b");
+    activate();
+    expect(get(updateInProgress)).toBe(true);
+    expect(get(settingsDocumentIdentity)).toBe("source");
+    ai2svelteInProgress.set(false);
+    await waitFor(() => expect(get(settingsDocumentIdentity)).toBe("b"));
+    expect(get(settingsObject)).toEqual({ project_name: "b-draft" });
+    expect(cacheObj.source.settingsObject).toEqual({ project_name: "a-draft" });
+    expect(get(updateInProgress)).toBe(false);
+  });
+
+  it.each(["cancel", "failure"])(
+    "loads B after preview confirmation %s even when preview never became active",
+    async (outcome) => {
+      const { activate, setNative } = await deferredActivation();
+      textPreview.busy = true;
+      setNative("b");
+      activate();
+      expect(get(updateInProgress)).toBe(true);
+      textPreview.error = outcome;
+      textPreview.busy = false;
+      await waitFor(() => expect(get(settingsDocumentIdentity)).toBe("b"));
+      expect(get(updateInProgress)).toBe(false);
+    },
+  );
+
+  it("coalesces internal temporary activations and keeps A's draft when native work ends back at A", async () => {
+    const { activate, setNative } = await deferredActivation();
+    settingsObject.set({ project_name: "a-draft" });
+    ai2svelteInProgress.set(true);
+    setNative("internal-temp");
+    activate();
+    setNative("source");
+    activate();
+    ai2svelteInProgress.set(false);
+    await waitFor(() => expect(get(updateInProgress)).toBe(false));
+    expect(get(settingsDocumentIdentity)).toBe("source");
+    expect(get(settingsObject)).toEqual({ project_name: "a-draft" });
+    expect(cacheObj["internal-temp"]).toBeUndefined();
+  });
 
   it("opens Changes from normal navigation and leaves it available without the old shortcut", async () => {
     render(Main);

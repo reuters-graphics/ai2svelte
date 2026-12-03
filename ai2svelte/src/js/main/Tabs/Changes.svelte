@@ -5,6 +5,7 @@
     savedStyles,
     styles,
     updateInProgress,
+    settingsConflictBlocked,
     settingsDocumentIdentity,
     documentSettingsRevision,
     documentLoadEpoch,
@@ -68,6 +69,7 @@
   async function resetFileData() {
     if (
       $updateInProgress ||
+      $settingsConflictBlocked ||
       $ai2svelteInProgress ||
       resetBusy ||
       !$settingsDocumentIdentity
@@ -79,6 +81,7 @@
     const epoch = $documentLoadEpoch;
     const changed = () =>
       $updateInProgress ||
+      $settingsConflictBlocked ||
       $documentLoadEpoch !== epoch ||
       $settingsDocumentIdentity !== identity;
     try {
@@ -252,7 +255,10 @@
   </div>
   <div id="reset-metadata">
     <button
-      disabled={$updateInProgress || resetBusy || !$settingsDocumentIdentity}
+      disabled={$updateInProgress ||
+        $settingsConflictBlocked ||
+        resetBusy ||
+        !$settingsDocumentIdentity}
       onclick={resetFileData}>Reset file metadata</button
     >
   </div>

@@ -1,6 +1,10 @@
 <script lang="ts">
   import { userData } from "../../state.svelte";
-  import { settingsObject } from "../../stores";
+  import {
+    settingsObject,
+    updateInProgress,
+    settingsConflictBlocked,
+  } from "../../stores";
   import AiSettings from "./AiSettings.svelte";
   import FontSettings from "./FontSettings.svelte";
   import Dialog from "../../Components/Dialog.svelte";
@@ -50,6 +54,7 @@
   }
 
   function resetConfig(): void {
+    if ($updateInProgress || $settingsConflictBlocked) return;
     $settingsObject = { ...existingProfiles.default };
     refreshKey++;
 
@@ -72,6 +77,7 @@
   }
 
   function handleNewProfile(): void {
+    if ($updateInProgress || $settingsConflictBlocked) return;
     if (window.cep) {
       writeFile("user-profiles.json", {
         ...existingProfiles,
@@ -88,6 +94,7 @@
   }
 
   function profileLoaded(profile: string | null): void {
+    if ($updateInProgress || $settingsConflictBlocked) return;
     if (profile && existingProfiles[profile]) {
       refreshKey++;
       $settingsObject = { ...existingProfiles[profile] };
@@ -333,6 +340,7 @@
       onclick={() => {
         profileNameDialog?.showModal();
       }}
+      disabled={$updateInProgress || $settingsConflictBlocked}
       use:tooltip={{
         ...tooltipSettings,
         content: "Save user profile",
@@ -340,6 +348,7 @@
     >
     <button
       onclick={() => profileListDialog?.showModal()}
+      disabled={$updateInProgress || $settingsConflictBlocked}
       use:tooltip={{
         ...tooltipSettings,
         content: "Load user profile",
@@ -348,6 +357,7 @@
     <button
       class="negative"
       onclick={resetConfig}
+      disabled={$updateInProgress || $settingsConflictBlocked}
       use:tooltip={{
         ...tooltipSettings,
         content: "Reset configuration",

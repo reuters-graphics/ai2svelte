@@ -535,6 +535,7 @@
                   translationDocument.identity,
                   expectedSettingsIdentity,
                   allowOriginalSave,
+                  expectedRevision,
                 );
                 return { result, document, manifest };
               } finally {
@@ -543,6 +544,7 @@
             },
             expectedSettingsIdentity,
             allowOriginalSave,
+            expectedRevision,
           ),
         );
         result = exportContext.result;
