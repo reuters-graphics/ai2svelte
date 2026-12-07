@@ -111,7 +111,8 @@
           "stale-source";
       }
     }
-    host[ns].runAi2Svelte(settingsArg);
+    // The test owns this disposable copy and may intentionally modify it.
+    host[ns].runAi2Svelte(settingsArg, undefined, undefined, true);
   } finally {
     doc.close(SaveOptions.DONOTSAVECHANGES);
   }

@@ -130,8 +130,9 @@ function exportFlow(tag, styleText) {
   const result = jsx(`
     var identity = A.getActiveDocumentIdentity();
     var previousManifest = A.getExportManifest(identity);
-    A.saveAndSnapshotDocument(${JSON.stringify(WORK + "/snap-")});
-    var r = A.runAi2Svelte(${JSON.stringify(settings)});
+    var settingsIdentity = A.getSettingsDocumentIdentity();
+    A.saveAndSnapshotDocument(${JSON.stringify(WORK + "/snap-")}, settingsIdentity, true);
+    var r = A.runAi2Svelte(${JSON.stringify(settings)}, undefined, settingsIdentity, true);
     A.setVariable("ai-settings", ${JSON.stringify(settings.settings)});
     A.setVariable("css-settings", { styleText: ${JSON.stringify(styleText)} });
     A.setVariable("version", { version: "persistence-test" });
