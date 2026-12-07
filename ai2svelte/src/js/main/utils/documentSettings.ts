@@ -127,7 +127,15 @@ type ConflictChoice = "keep" | "saved" | "cancel";
 
 // `dismiss` settles the dialog as Cancel (and removes it) when the load that
 // opened it is superseded, so no orphan modal outlives its document.
-function resolveDraftConflict(name: string) {
+function resolveDraftConflict(
+  name: string,
+  comparison: {
+    savedSettings: SettingsObject;
+    draftSettings: SettingsObject;
+    savedStyles: string;
+    draftStyles: string;
+  },
+) {
   let dismiss = () => {};
   const choice = new Promise<ConflictChoice>((resolve) => {
     let settled = false;
@@ -135,6 +143,7 @@ function resolveDraftConflict(name: string) {
       target: document.body,
       props: {
         name,
+        comparison,
         onChoice: (picked: ConflictChoice) => {
           if (settled) return;
           settled = true;
@@ -197,7 +206,13 @@ export function createDocumentSettingsLoader() {
           snapshot.revision &&
           cached.baselineRevision !== snapshot.revision
         ) {
-          const conflict = resolveDraftConflict(snapshot.name);
+          const conflict = resolveDraftConflict(snapshot.name, {
+            savedSettings: { ...prepared.settings },
+            draftSettings: { ...(cached?.settingsObject ?? {}) },
+            savedStyles: styleText(prepared.styles),
+            draftStyles:
+              styleDrafts[snapshot.identity]?.text ?? styleText(cached?.styles),
+          });
           dismissDialog = conflict.dismiss;
           const choice = await conflict.choice;
           dismissDialog = () => {};

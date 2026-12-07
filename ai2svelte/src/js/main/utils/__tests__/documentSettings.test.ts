@@ -525,6 +525,100 @@ describe("document settings switching", () => {
       return { loader, pending, dialog };
     }
 
+    it("compares A's newly saved snapshot with its latest draft after A → B → A", async () => {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce({
+        ...snapshot("a"),
+        settings: { changed: "old saved", savedOnly: "old-only", zero: 0 },
+        css: { styleText: ".old-saved { color: red; }\n" },
+      });
+      await loader.load();
+      const draftSettings = {
+        changed: "A draft",
+        draftOnly: false,
+        zero: 0,
+      };
+      settingsObject.set(draftSettings);
+      const longCssLine = `/* ${"long-css-content ".repeat(30)} */`;
+      const draftCss = `.draft-css { color: green; }\n${longCssLine}\n<script>not markup</script>\n`;
+      recordStyleDraft("a", draftCss);
+
+      active = "b";
+      fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+      await loader.load();
+      settingsObject.set({ image_format: "B only" });
+
+      active = "a";
+      const newlySaved = {
+        ...snapshot("a"),
+        settings: { changed: "new saved", savedOnly: "new-only", zero: 0 },
+        css: { styleText: ".new-saved { color: blue; }\n" },
+        revision: "newly-saved-A",
+      };
+      fetchSnapshot.mockResolvedValueOnce(newlySaved);
+      const pending = loader.load(undefined, true);
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("Saved vs unsaved");
+      expect(dialog.querySelector("p.status-modified")).toHaveTextContent(
+        "changed: new saved → A draft",
+      );
+      expect(dialog).toHaveTextContent("draftOnly: false");
+      expect(dialog).toHaveTextContent("savedOnly: new-only");
+      await userEvent.click(screen.getByRole("radio", { name: "Styles" }));
+      expect(dialog).toHaveTextContent(".new-saved");
+      expect(dialog).toHaveTextContent(".draft-css");
+      expect(dialog.textContent).toContain("long-css-content ".repeat(30));
+      expect(dialog).toHaveTextContent("<script>not markup</script>");
+      expect(dialog).not.toHaveTextContent("old saved");
+      expect(dialog).not.toHaveTextContent("B only");
+      expect(dialog.querySelector("script")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await pending;
+      expect(cacheObj.a.settingsObject).toEqual(draftSettings);
+      expect(styleDrafts.a.text).toBe(draftCss);
+      expect(newlySaved.settings).toEqual({
+        changed: "new saved",
+        savedOnly: "new-only",
+        zero: 0,
+      });
+      expect(newlySaved.css.styleText).toBe(".new-saved { color: blue; }\n");
+      expect(get(savedSettings)).toEqual({ image_format: "webp" });
+      expect(get(settingsObject)).toEqual({ image_format: "B only" });
+    });
+
+    it("shows both empty comparison states and honors an intentionally empty CSS draft", async () => {
+      const loader = createDocumentSettingsLoader();
+      fetchSnapshot.mockResolvedValueOnce({
+        ...snapshot("a"),
+        settings: { output: "same" },
+        css: { styleText: ".old { color: red; }\n" },
+      });
+      await loader.load();
+      settingsObject.set({ output: "same" });
+      recordStyleDraft("a", "");
+
+      active = "b";
+      fetchSnapshot.mockResolvedValueOnce(snapshot("b"));
+      await loader.load();
+      active = "a";
+      fetchSnapshot.mockResolvedValueOnce({
+        ...snapshot("a"),
+        settings: { output: "same" },
+        css: { styleText: "" },
+        revision: "empty-draft-conflict",
+      });
+      const pending = loader.load(undefined, true);
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("No differences.");
+      await userEvent.click(screen.getByRole("radio", { name: "Styles" }));
+      expect(dialog).toHaveTextContent("No differences.");
+      expect(dialog).not.toHaveTextContent(".old");
+      await userEvent.click(screen.getByRole("button", { name: "Keep draft" }));
+      await pending;
+      expect(styleDrafts.a.text).toBe("");
+    });
+
     it("settles as Cancel on Esc and allows a deliberate reload afterwards", async () => {
       const { pending, dialog } = await openConflict();
       dialog.dispatchEvent(new Event("cancel", { cancelable: true }));

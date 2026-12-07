@@ -25,19 +25,16 @@
   import { version } from "../../../shared/shared";
   import { evalTS } from "../../lib/utils/bolt";
 
-  // LIB IMPORTS
-  import { diffLines } from "diff";
+  import {
+    compareSettings,
+    compareStyles,
+    type ComparisonRow,
+  } from "../utils/settingsDiff";
   let {
     refreshSettings = () => Promise.resolve(),
   }: {
     refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
   } = $props();
-
-  type ComparisonRow = {
-    value: string;
-    status: "added" | "removed" | "modified" | "";
-    count: number;
-  };
 
   // holds styles object as string
   let currentCssString: string = $derived.by(() => {
@@ -160,50 +157,11 @@
 
   let settingsDiff = $derived.by((): ComparisonRow[] => {
     if ($updateInProgress) return [];
-    const saved = new Map(
-      Object.entries($savedSettings ?? {})
-        .filter(([, value]) => value !== null)
-        .map(([key, value]) => [key, String(value)]),
-    );
-    const current = new Map(
-      Object.entries($settingsObject ?? {})
-        .filter(([, value]) => value !== null)
-        .map(([key, value]) => [key, String(value)]),
-    );
-    return [...new Set([...saved.keys(), ...current.keys()])].map((key) => {
-      if (!saved.has(key)) {
-        return {
-          value: `${key}: ${current.get(key)}`,
-          status: "added",
-          count: 1,
-        };
-      }
-      if (!current.has(key)) {
-        return {
-          value: `${key}: ${saved.get(key)}`,
-          status: "removed",
-          count: 1,
-        };
-      }
-      if (saved.get(key) !== current.get(key)) {
-        return {
-          value: `${key}: ${saved.get(key)} → ${current.get(key)}`,
-          status: "modified",
-          count: 1,
-        };
-      }
-      return { value: `${key}: ${current.get(key)}`, status: "", count: 1 };
-    });
+    return compareSettings($savedSettings ?? {}, $settingsObject ?? {});
   });
-  let stylesDiff = $derived(diffLines(savedCssString, currentCssString));
+  let stylesDiff = $derived(compareStyles(savedCssString, currentCssString));
   let activeDiff = $derived(
-    activeTab === "Settings"
-      ? settingsDiff
-      : stylesDiff.map((row): ComparisonRow => ({
-          value: row.value,
-          status: row.added ? "added" : row.removed ? "removed" : "",
-          count: row.count,
-        })),
+    activeTab === "Settings" ? settingsDiff : stylesDiff,
   );
   let hasDiffContent = $derived(
     activeDiff.some((row) => row.value.trim().length > 0),
