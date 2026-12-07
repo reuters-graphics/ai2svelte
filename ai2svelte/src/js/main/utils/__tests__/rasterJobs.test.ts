@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deflateSync, inflateSync } from "node:zlib";
 import nodeFs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import {
   encodeRgbPng,
@@ -187,7 +186,7 @@ describe("processRasterJobs", () => {
   ].join("");
 
   beforeEach(() => {
-    dir = nodeFs.mkdtempSync(path.join(os.tmpdir(), "rj-"));
+    dir = nodeFs.mkdtempSync(path.join(process.cwd(), ".rj-test-"));
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
   });

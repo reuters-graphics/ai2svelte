@@ -40,6 +40,9 @@
   }: DropdownProps = $props();
 
   const ACTION_VALUE = "__dropdown-action__";
+  $effect(() => {
+    if (disabled) menuOpen = false;
+  });
 
   function dropdownTransitionDuration() {
     return typeof window !== "undefined" &&
@@ -124,6 +127,7 @@
     bind:value={
       () => value,
       (nextValue) => {
+        if (disabled) return;
         // Never store the action value, so picking the action again still
         // counts as a change and runs it.
         if (nextValue === ACTION_VALUE) {

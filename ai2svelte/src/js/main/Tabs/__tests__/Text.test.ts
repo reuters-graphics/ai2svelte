@@ -130,6 +130,13 @@ describe("Text tab", () => {
           data: store,
         };
       if (name === "getActiveDocumentIdentity") return "/project/map.ai";
+      if (name === "getDocumentSaveState")
+        return {
+          identity: "/project/map.ai",
+          name: "map.ai",
+          saved: true,
+          fullPath: "/project/map.ai",
+        };
       if (name === "getTextPreviewStatus") return status;
       if (name === "beginTextPreview") {
         status = {
@@ -194,6 +201,7 @@ describe("Text tab", () => {
       "beginTextPreview",
       "/project/map.ai",
       "fr",
+      false,
     );
     await userEvent.click(picker);
     expect(manageOption()).toHaveAttribute("data-disabled");

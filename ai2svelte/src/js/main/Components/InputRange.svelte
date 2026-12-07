@@ -8,6 +8,7 @@
     end?: number;
     stepper?: number;
     dragging?: boolean;
+    disabled?: boolean;
   }
 
   let {
@@ -18,6 +19,7 @@
     // dragging is bindable so Input.svelte can show/hide the label while the
     // slider is being moved (see data-dragging attribute on the label element)
     dragging = $bindable(false),
+    disabled = false,
   }: RangeProps = $props();
 
   // Spring drives the fill-bar animation with a soft easing effect.
@@ -65,6 +67,7 @@
   so that Svelte's scoped CSS can target it directly.
 -->
 <Slider.Root
+  {disabled}
   type="single"
   bind:value
   min={start}

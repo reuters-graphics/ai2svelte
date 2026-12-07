@@ -4,6 +4,7 @@
   import InputRange from "./InputRange.svelte";
   import { fly } from "svelte/transition";
   import { onMount } from "svelte";
+  import { updateInProgress, settingsConflictBlocked } from "../stores";
 
   interface Props {
     label: string;
@@ -15,6 +16,7 @@
     stepper?: number;
     delay?: number;
     portalTarget?: HTMLElement;
+    disabled?: boolean;
   }
 
   let {
@@ -27,12 +29,16 @@
     stepper = 1,
     delay = 100,
     portalTarget,
+    disabled = false,
   }: Props = $props();
 
   let mounted = $state(false);
   let fieldElement = $state<HTMLDivElement>();
 
   let dragging = $state(false);
+  const blocked = $derived(
+    disabled || $updateInProgress || $settingsConflictBlocked,
+  );
 
   onMount(() => {
     mounted = true;
@@ -70,15 +76,36 @@
       <Dropdown
         id={`select-${label}`}
         options={options || []}
-        bind:value={value as string}
+        bind:value={
+          () => value as string,
+          (next) => {
+            if (!blocked) value = next;
+          }
+        }
+        disabled={blocked}
         {portalTarget}
         menuAnchor={fieldElement}
       />
     {:else if type == "text"}
-      <InputText {label} bind:value={value as string} />
+      <InputText
+        {label}
+        disabled={blocked}
+        bind:value={
+          () => value as string,
+          (next) => {
+            if (!blocked) value = next;
+          }
+        }
+      />
     {:else if type == "range"}
       <InputRange
-        bind:value={value as number}
+        bind:value={
+          () => value as number,
+          (next) => {
+            if (!blocked) value = next;
+          }
+        }
+        disabled={blocked}
         {start}
         {end}
         {stepper}

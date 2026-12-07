@@ -2,7 +2,16 @@
   // COMPONENT IMPORTS
   import AnimationCard from "../../Components/AnimationCard.svelte";
 
-  import { styles, userAnimations, commitStyles } from "../../stores";
+  import {
+    styles,
+    userAnimations,
+    commitStyles,
+    updateInProgress,
+    settingsConflictBlocked,
+    settingsDocumentIdentity,
+    recordStyleDraft,
+    latestStyleRoot,
+  } from "../../stores";
   import { stylesState } from "./stylesState.svelte";
 
   // OTHER LIB IMPORTS
@@ -35,12 +44,16 @@
     animationRule: string,
     operation: boolean,
   ): Promise<void> {
+    if ($updateInProgress || $settingsConflictBlocked || !$styles?.root) return;
+    const identity = $settingsDocumentIdentity;
+    const root = latestStyleRoot(identity);
+    if (!root) return;
     const animationMixinRegex = new RegExp(/.*@include (.*)\(\)/);
     const mixinCheck = animationUsage?.match(animationMixinRegex);
     const animationIdentifier = mixinCheck ? mixinCheck[1] : undefined;
 
     let rule: Rule | null =
-      ($styles?.root?.nodes.find(
+      (root.nodes.find(
         (node) =>
           node.type === "rule" && node.selector === stylesState.cssSelector,
       ) as Rule) || null;
@@ -62,7 +75,7 @@
       // If rule doesn't exist, create it
       if (!rule) {
         rule = postcss.rule({ selector: stylesState.cssSelector });
-        $styles?.root?.append(rule);
+        root.append(rule);
       }
 
       // add animation definition as comment
@@ -87,6 +100,7 @@
         rule.append({ prop: "animation", value: animationRule });
       }
     } else {
+      if (!rule) return;
       rule.walkDecls((decl) => {
         if (decl.prop === "animation") {
           const animRegex = new RegExp(`\\s*${animationName}([^,)]*)`);
@@ -118,8 +132,12 @@
       removeIfEmpty(rule);
     }
 
+    const source = root.toString();
+    const revision = recordStyleDraft(identity, source);
     await commitStyles(
-      stringToStyles($styles?.root?.toString() || "") as Promise<Result<Root>>,
+      stringToStyles(source) as Promise<Result<Root>>,
+      identity,
+      revision,
     );
   }
 
@@ -176,6 +194,7 @@
 <div class="card-container content-item">
   {#each allAnimations as animation, index (index)}
     <AnimationCard
+      disabled={$updateInProgress || $settingsConflictBlocked}
       name={animation.name}
       animationArguments={animation.arguments}
       bind:active={animation.active}

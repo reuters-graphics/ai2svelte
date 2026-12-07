@@ -123,7 +123,7 @@ export function makeRunner(engine: string): Run {
 var A = $[${literal(ns)}];
 var __out;
 try { __out = { ok: true, value: (function () {\n${body}\n})() }; }
-catch (e) { __out = { ok: false, error: String((e && e.message) || e) }; }
+catch (e) { __out = { ok: false, error: String((e && e.message) || e), name: e && e.name ? String(e.name) : "" }; }
 JSON.stringify(__out);`,
     );
     try {
@@ -160,7 +160,12 @@ end timeout`,
       } catch {
         throw new Error(`Unexpected reply from Illustrator: ${stdout.trim()}`);
       }
-      if (!out.ok) throw new Error(out.error);
+      if (!out.ok) {
+        const failure = new Error(out.error);
+        // named host errors (document changed, save refused) stay recognizable
+        if (out.name && out.name !== "Error") failure.name = out.name;
+        throw failure;
+      }
       return out.value;
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -224,12 +229,16 @@ export function resolveSettings(
 export type DocumentState = {
   name: string;
   identity: string;
+  // the host's name for this open document ("session-N"); unlike the path it
+  // tells a reopened file from the one this call started with
+  sessionIdentity: string;
   path: string;
   saved: boolean;
   aiSettings: Settings;
   styleText: string;
   savedVersion?: string;
   lastSaved?: number;
+  revision: string;
   translations: unknown;
   manifest: unknown;
 };
@@ -245,7 +254,8 @@ export async function readDocument(
     }
     // Folder.create fails through symlinks (e.g. /tmp), so make it here
     fs.mkdirSync(path.dirname(saveAs), { recursive: true });
-    save = `var o = new IllustratorSaveOptions(); o.pdfCompatible = false;
+    save = `A.prepareOriginalForSave(A.getSettingsDocumentIdentity());
+var o = new IllustratorSaveOptions(); o.pdfCompatible = false;
 doc.saveAs(new File(${literal(saveAs)}), o);`;
   }
   const doc = await run(`
@@ -253,24 +263,69 @@ if (!app.documents.length) throw new Error("No document is open in Illustrator."
 var doc = app.activeDocument;
 ${save}
 var t = A.fetchTextTranslationDocument();
-// the XMP lives in the file: an unsaved document has none (reading it throws)
-var get = function (key) { return t.identity ? A.getVariable(key) : {}; };
-var css = get("css-settings");
-var v = get("version");
-var last = get("lastSaved");
+var s = A.fetchDocumentSettings();
+if (!s || s.identity !== A.getSettingsDocumentIdentity()) {
+  throw new Error("The active document changed while reading its settings.");
+}
 return {
   name: String(doc.name),
   saved: doc.saved,
+  sessionIdentity: s.identity,
   identity: t.identity,
   path: t.path,
   translations: t.data,
-  aiSettings: get("ai-settings"),
-  styleText: (css && css.styleText) || "",
-  savedVersion: v && v.version,
-  lastSaved: last && last.time,
+  aiSettings: s.settings,
+  css: s.css,
+  savedVersion: s.version && s.version.version,
+  lastSaved: s.lastSaved && s.lastSaved.time,
+  revision: s.revision,
   manifest: t.identity ? A.getExportManifest(t.identity) : null
 };`);
-  return doc;
+  return validateSnapshot(doc);
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+
+// Nothing read from the document is repaired into a default: an unreadable
+// field would otherwise be saved back as blank settings or a blank stylesheet.
+function validateSnapshot(raw: unknown): DocumentState {
+  const doc = raw as Record<string, unknown> | null;
+  const fail = (what: string): never => {
+    throw new Error(
+      `The document's ${what} could not be read safely. Nothing was exported or saved.`,
+    );
+  };
+  if (!isPlainObject(doc)) return fail("settings snapshot");
+  if (!isPlainObject(doc.aiSettings)) fail("saved settings");
+  const css = doc.css;
+  if (!isPlainObject(css)) fail("saved styles");
+  const cssFields = css as Record<string, unknown>;
+  if ("styleText" in cssFields && typeof cssFields.styleText !== "string") {
+    fail("saved styles");
+  }
+  if (typeof doc.revision !== "string") fail("settings revision");
+  if (typeof doc.sessionIdentity !== "string" || !doc.sessionIdentity) {
+    fail("session identity");
+  }
+  if (typeof doc.name !== "string" || typeof doc.path !== "string") {
+    fail("name");
+  }
+  const version = doc.savedVersion;
+  if (
+    version !== undefined &&
+    version !== null &&
+    typeof version !== "string"
+  ) {
+    fail("saved version");
+  }
+  const rest: Partial<typeof doc> = { ...doc };
+  delete rest.css;
+  return {
+    ...(rest as Omit<DocumentState, "styleText">),
+    styleText: (cssFields.styleText as string | undefined) ?? "",
+    savedVersion: (version as string | null | undefined) ?? undefined,
+  } as DocumentState;
 }
 
 const requireAiFile = (doc: DocumentState) => {
@@ -314,6 +369,38 @@ export type ExportOptions = {
   persist?: boolean;
   timeoutSeconds?: number;
 };
+
+type EngineResult = {
+  outputFiles?: string[];
+  errors: string[];
+  warnings?: string[];
+  feedback?: string[];
+  missingFontFamilies?: string[];
+  rasterJobs?: RasterJob[];
+};
+
+const isStringArray = (value: unknown) =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+// A missing or malformed result is a failed export, never a successful one.
+function validateEngineResult(value: unknown): EngineResult {
+  const result = value as Record<string, unknown> | null | undefined;
+  if (
+    !isPlainObject(result) ||
+    !isStringArray(result.errors) ||
+    (result.outputFiles !== undefined && !isStringArray(result.outputFiles)) ||
+    (result.warnings !== undefined && !isStringArray(result.warnings)) ||
+    (result.feedback !== undefined && !isStringArray(result.feedback)) ||
+    (result.missingFontFamilies !== undefined &&
+      !isStringArray(result.missingFontFamilies)) ||
+    (result.rasterJobs !== undefined && !Array.isArray(result.rasterJobs))
+  ) {
+    throw new Error(
+      "The export engine returned no valid result, so the export is treated as failed. Saved settings and styles were not changed. Check the files in the output folder before retrying.",
+    );
+  }
+  return result as unknown as EngineResult;
+}
 
 export async function exportDocument(
   run: Run,
@@ -367,21 +454,19 @@ export async function exportDocument(
     timeoutSeconds,
     silent: true,
   };
-  const result = (await run(
-    `return A.runAi2Svelte(${literal(arg)}, ${literal(doc.identity)});`,
-    timeoutSeconds + 60,
-  )) as {
-    outputFiles?: string[];
-    errors?: string[];
-    warnings?: string[];
-    feedback?: string[];
-    missingFontFamilies?: string[];
-    rasterJobs?: RasterJob[];
-  };
+  // Never authorizes saving the original: the engine itself saves an unsaved
+  // document after exporting, so a dirty one is refused unless saveAs just
+  // saved it (that is the caller's explicit consent for this file).
+  const result = validateEngineResult(
+    await run(
+      `return A.runAi2Svelte(${literal(arg)}, ${literal(doc.identity)}, ${literal(doc.sessionIdentity)}, false, ${literal(doc.revision)});`,
+      timeoutSeconds + 60,
+    ),
+  );
 
-  const warnings = [...(result?.warnings ?? [])];
-  if (!result?.errors?.length) {
-    const components = (result?.outputFiles ?? [])
+  const warnings = [...(result.warnings ?? [])];
+  if (!result.errors.length) {
+    const components = (result.outputFiles ?? [])
       .filter((f) => /\.svelte$/i.test(f) && fs.existsSync(f))
       .map((f) => fs.readFileSync(f, "utf8"));
     const unmatched = unmatchedSelectors(
@@ -401,7 +486,7 @@ export async function exportDocument(
   }
   // the panel's image pass (WebP, empty tiles, opaque png24 tiles), with a
   // Node PNG decoder and the WebP encoder from disk instead of the browser's
-  const jobs = result?.rasterJobs ?? [];
+  const jobs = result.rasterJobs ?? [];
   let encode: Encode | undefined;
   if (webpDir && jobs.some((j) => j.format === "webp")) {
     encode = await loadWebpEncoder(webpDir).catch((error) => {
@@ -425,7 +510,7 @@ export async function exportDocument(
     );
   }
   const outputFiles = [
-    ...new Set([...(result?.outputFiles ?? []), ...images.outputFiles]),
+    ...new Set([...(result.outputFiles ?? []), ...images.outputFiles]),
   ]
     // "project-files/../src/x" -> "src/x": these go back to the user as is
     .map((f) => path.resolve(f))
@@ -441,10 +526,10 @@ export async function exportDocument(
       fs.existsSync(f),
     );
     nextManifest = mergeExportManifest(present, outputFiles, doc.path);
-    const svelteFiles = (result?.outputFiles ?? []).filter((f) =>
+    const svelteFiles = (result.outputFiles ?? []).filter((f) =>
       f.toLowerCase().endsWith(".svelte"),
     );
-    if (!result?.errors?.length && svelteFiles.length) {
+    if (!result.errors.length && svelteFiles.length) {
       unusedFiles = findUnreferencedAssets(
         resolveOutputPaths(present.files, doc.path),
         svelteFiles.map((f) => fs.readFileSync(f, "utf8")),
@@ -452,33 +537,53 @@ export async function exportDocument(
     }
   }
 
-  const missingFontFamilies = result?.missingFontFamilies ?? [];
-  if (missingFontFamilies.length) {
-    // same as the panel: list them in Settings > Fonts for the user to map
+  const missingFontFamilies = result.missingFontFamilies ?? [];
+  const exportSucceeded = !result.errors.length && images.failed.length === 0;
+  let persistence:
+    | { state: "unchanged" | "committed" | "unknown"; reason?: string }
+    | { state: "not-requested" } = { state: "not-requested" };
+  if (exportSucceeded && options.persist !== false) {
+    const values: Record<string, unknown> = {
+      "ai-settings": settings,
+      "css-settings": { styleText: styles.root?.toString() || "" },
+      version: { version },
+      lastSaved: { time: Date.now() },
+    };
+    if (nextManifest) values["ai2svelte-export-manifest"] = nextManifest;
+    persistence = await commitMetadata(run, values, doc);
+    if (persistence.state !== "committed") {
+      warnings.push(
+        persistence.state === "unknown"
+          ? `Export files completed, but the saved-settings state is unknown (${persistence.reason ?? "the write could not be verified"}); inspect the document before retrying.`
+          : `Export files completed, but the document's older saved settings and styles were kept (${persistence.reason ?? "the document metadata changed externally"}). The attempted configuration was not saved.`,
+      );
+    }
+  } else if (!exportSucceeded && options.persist !== false) {
+    warnings.push(
+      "The export did not finish, so the document's older saved settings and styles were kept unchanged. Files already written to the output folder were not removed.",
+    );
+  }
+  // preferences follow a committed save (or an explicit persist:false run)
+  if (
+    exportSucceeded &&
+    (options.persist === false || persistence.state === "committed") &&
+    missingFontFamilies.length
+  ) {
     const fontsConfig = { ...(userSettings.fontsConfig ?? {}) };
     for (const family of missingFontFamilies) fontsConfig[family] ??= "";
     writeFile("user-settings.json", { ...userSettings, fontsConfig });
   }
 
-  if (options.persist !== false) {
-    // utils.ts saveSettings, then the manifest; same identity check as the panel
-    const saved = await run(`
-var ok = A.setVariable("ai-settings", ${literal(settings)});
-ok = A.setVariable("css-settings", ${literal({ styleText: styles.root?.toString() || "" })}) && ok;
-ok = A.setVariable("version", ${literal({ version })}) && ok;
-ok = A.setVariable("lastSaved", ${literal({ time: Date.now() })}) && ok;
-${nextManifest ? `ok = A.setExportManifest(${literal(doc.identity)}, ${literal(nextManifest)}) && ok;` : ""}
-return ok;`);
-    if (!saved) warnings.push("Settings could not be saved to the document.");
-  }
-
   return {
-    ok: !result?.errors?.length,
+    ok:
+      exportSucceeded &&
+      (options.persist === false || persistence.state === "committed"),
+    persistence,
     document: doc.path,
     outputFiles,
-    errors: result?.errors ?? [],
+    errors: result.errors,
     warnings,
-    information: result?.feedback ?? [],
+    information: result.feedback ?? [],
     missingFontFamilies,
     unusedFiles,
     settings,
@@ -487,6 +592,44 @@ return ok;`);
       ? { styleText: styles.root?.toString() ?? "" }
       : {}),
   };
+}
+
+// The final write is bound to this document's session and saved path, so a
+// switch or a reopened file is refused before any property is touched. A
+// refusal is a clean "unchanged"; anything else cannot be verified.
+async function commitMetadata(
+  run: Run,
+  values: Record<string, unknown>,
+  doc: DocumentState,
+) {
+  try {
+    const transaction = (await run(`
+var t = A.setSettingsTransaction(
+  ${literal(values)},
+  ${literal(doc.sessionIdentity)},
+  ${literal(doc.revision)},
+  ${literal(doc.path)}
+);
+return t;`)) as {
+      state: "unchanged" | "committed" | "unknown";
+      reason?: string;
+    } | null;
+    if (
+      !transaction ||
+      !["unchanged", "committed", "unknown"].includes(transaction.state)
+    ) {
+      return {
+        state: "unknown" as const,
+        reason: "the host returned no verifiable result",
+      };
+    }
+    return transaction;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return error instanceof Error && error.name === "DocumentChangedError"
+      ? { state: "unchanged" as const, reason: message }
+      : { state: "unknown" as const, reason: message };
+  }
 }
 
 /** The shadow and animation presets, and the document's current custom styles. */

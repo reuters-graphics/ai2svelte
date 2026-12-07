@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,7 +32,7 @@ const rel = {
 const abs = (r: string) => path.resolve(path.dirname(docPath), r);
 
 beforeEach(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-")));
+  root = fs.mkdtempSync(path.join(process.cwd(), ".cleanup-test-"));
   docPath = path.join(root, "project-files", "doc.ai");
   const images = path.join(root, "src/statics/images/graphics");
   fs.mkdirSync(path.dirname(docPath), { recursive: true });
@@ -88,7 +87,9 @@ function fakeIllustrator(
       path: docPath,
       translations: {},
       aiSettings: {},
-      styleText: "",
+      css: {},
+      sessionIdentity: "session-1",
+      revision: "[null,null,null,null]",
       manifest: opts.manifest ?? manifest(),
     };
   };
@@ -318,6 +319,10 @@ describe("cleanupUnused", () => {
       name: "Untitled-1",
       identity: "",
       path: "",
+      sessionIdentity: "session-1",
+      revision: "[null,null,null,null]",
+      aiSettings: {},
+      css: {},
       manifest: {},
     });
     await expect(cleanupUnused(run, { dryRun: true })).rejects.toThrow(

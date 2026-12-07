@@ -4,8 +4,18 @@ import {
   TEXT_TRANSLATIONS_KEY,
   type TextTranslationStore,
 } from "../../shared/textTranslations";
-import { getHiddenData, storeHiddenData } from "./dataOperations";
+import {
+  getHiddenData,
+  storeHiddenData,
+  prepareOriginalMetadataForSave,
+} from "./dataOperations";
 import { documentIdentity, isDocumentOpen } from "./documentIdentity";
+import { namedError } from "./namedError";
+import {
+  DOCUMENT_CHANGED_ERROR,
+  SAVE_CONSENT_CANCELLED_ERROR,
+  SAVE_CONSENT_REQUIRED_ERROR,
+} from "../../shared/documentSettings";
 import { renderTextPreview } from "./fetchSelectors";
 
 interface Session {
@@ -257,25 +267,46 @@ export function getTextPreviewStatus(): TextPreviewStatus {
   return current.status;
 }
 
-export function beginTextPreview(expectedIdentity: string, language: string) {
+export function beginTextPreview(
+  expectedIdentity: string,
+  language: string,
+  allowOriginalSave = false,
+  expectedRevision?: string,
+) {
   const progress = { phase: "checking preview ownership" };
   try {
-    return createTextPreview(expectedIdentity, language, progress);
+    return createTextPreview(
+      expectedIdentity,
+      language,
+      allowOriginalSave,
+      progress,
+      expectedRevision,
+    );
   } catch (error) {
     if (session && !session.preview) endTextPreview();
-    throw new Error(
+    const message =
       "Could not start language preview while " +
-        progress.phase +
-        ": " +
-        String(error),
-    );
+      progress.phase +
+      ": " +
+      String(error);
+    const name = error && (error as { name?: string }).name;
+    if (
+      name === SAVE_CONSENT_REQUIRED_ERROR ||
+      name === SAVE_CONSENT_CANCELLED_ERROR ||
+      name === DOCUMENT_CHANGED_ERROR
+    ) {
+      throw namedError(name, message);
+    }
+    throw new Error(message);
   }
 }
 
 function createTextPreview(
   expectedIdentity: string,
   language: string,
+  allowOriginalSave: boolean,
   progress: { phase: string },
+  expectedRevision?: string,
 ) {
   if (session) {
     const current = requireSource();
@@ -289,23 +320,44 @@ function createTextPreview(
     assertNotTextPreview();
     progress.phase = "checking the saved original";
     const source = app.activeDocument;
-    if (
-      expectedIdentity &&
-      documentIdentity(source) === expectedIdentity &&
-      !source.saved &&
-      String(source.name).toLowerCase().slice(-3) === ".ai"
-    ) {
-      // The preview is copied from the file on disk, so save pending edits.
+    if (!source.saved) {
+      if (!allowOriginalSave) {
+        throw namedError(
+          SAVE_CONSENT_REQUIRED_ERROR,
+          "Save original was not authorized for a language preview. Nothing was saved.",
+        );
+      }
+      if (!expectedIdentity || documentIdentity(source) !== expectedIdentity) {
+        throw namedError(
+          DOCUMENT_CHANGED_ERROR,
+          "The active document changed before the original could be saved.",
+        );
+      }
       progress.phase = "saving the original";
-      const saveOptions = new IllustratorSaveOptions();
-      // @ts-expect-error -- types-for-adobe wrongly declares pdfCompatible static; it is an instance property
-      saveOptions.pdfCompatible = false;
-      source.saveAs(new File(source.fullName.fsName), saveOptions);
+      prepareOriginalMetadataForSave(source, expectedRevision);
+      let saveFailure = "";
+      try {
+        source.save();
+      } catch (error) {
+        saveFailure = String(error);
+      }
+      if (saveFailure || !source.saved) {
+        throw namedError(
+          SAVE_CONSENT_CANCELLED_ERROR,
+          "Original save was canceled or failed" +
+            (saveFailure ? " (" + saveFailure + ")" : "") +
+            ". No preview copy was made.",
+        );
+      }
       progress.phase = "checking the saved original";
     }
+    if (!expectedIdentity || documentIdentity(source) !== expectedIdentity) {
+      throw namedError(
+        DOCUMENT_CHANGED_ERROR,
+        "The active document changed before the preview copy could be made.",
+      );
+    }
     if (
-      !expectedIdentity ||
-      documentIdentity(source) !== expectedIdentity ||
       !source.saved ||
       String(source.name).toLowerCase().slice(-3) !== ".ai"
     ) {

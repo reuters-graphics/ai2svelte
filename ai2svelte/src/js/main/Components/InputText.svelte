@@ -2,9 +2,14 @@
   export interface TextProps {
     label: string;
     value: string;
+    disabled?: boolean;
   }
 
-  let { label = "title", value = $bindable("text") }: TextProps = $props();
+  let {
+    label = "title",
+    value = $bindable("text"),
+    disabled = false,
+  }: TextProps = $props();
 </script>
 
 <input
@@ -12,6 +17,7 @@
   class="option-text"
   type="text"
   bind:value
+  {disabled}
   required
   onkeydown={(e) => {
     // Enter/Escape end the interaction, so the field's focus ring clears.

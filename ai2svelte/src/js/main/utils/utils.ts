@@ -8,18 +8,12 @@ import { currentBackdrop } from "../stores";
 import config from "../../../../cep.config";
 import JSON5 from "json5";
 import { userData, userPreferences } from "../state.svelte";
-import {
-  settingsObject,
-  savedSettings,
-  styles,
-  savedStyles,
-  lastSaved,
-} from "../stores";
 import defaultProfile from "../Tabs/data/default-profile.json";
 import postcss from "postcss";
-import safeParser from "postcss-safe-parser";
 import { parseCSS } from "./cssUtils";
 import type { SettingsObject } from "../Tabs/types";
+import type { DocumentSettingsSnapshot } from "../../../shared/documentSettings";
+import type { ExportManifest } from "../../../shared/exportManifest";
 
 const userDataPath = window.cep ? csi.getSystemPath("userData") : "";
 
@@ -82,21 +76,56 @@ export async function fetchNewImageURL(): Promise<string | undefined> {
   }
 }
 
+export type SaveResult = {
+  state: "unchanged" | "committed" | "unknown";
+  reason?: string;
+  revision?: string;
+};
+
 export async function saveSettings(
   aiSettings: SettingsObject,
   styleSettings: { styleText?: string },
   version: string,
-): Promise<boolean> {
-  if (!window.cep) return true;
-  const results = await Promise.all(
-    [
-      evalTS("setVariable", "ai-settings", aiSettings),
-      evalTS("setVariable", "css-settings", styleSettings),
-      evalTS("setVariable", "version", { version }),
-      evalTS("setVariable", "lastSaved", { time: Date.now() }),
-    ].map((p) => p.catch(() => false)),
-  );
-  return results.every((r) => r === true);
+  expectedSettingsIdentity?: string,
+  expectedRevision?: string,
+  expectedSavedPath?: string,
+  manifest?: ExportManifest | null,
+): Promise<SaveResult> {
+  if (!window.cep) return { state: "committed" };
+  const values: Record<string, unknown> = {
+    "ai-settings": aiSettings,
+    "css-settings": styleSettings,
+    version: { version },
+    lastSaved: { time: Date.now() },
+  };
+  if (manifest) values["ai2svelte-export-manifest"] = manifest;
+  let result: unknown;
+  try {
+    result = await evalTS(
+      "setSettingsTransaction",
+      values,
+      expectedSettingsIdentity,
+      expectedRevision,
+      expectedSavedPath,
+    );
+  } catch (error) {
+    return {
+      state: "unknown",
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+  if (
+    result &&
+    typeof result === "object" &&
+    "state" in result &&
+    ["unchanged", "committed", "unknown"].includes(String(result.state))
+  ) {
+    return result as SaveResult;
+  }
+  return {
+    state: "unknown",
+    reason: "The metadata write could not be verified.",
+  };
 }
 
 export const myTheme = EditorView.theme(
@@ -230,10 +259,6 @@ export function loadUserPreferences(): boolean {
   }
 }
 
-/**
- * Fetches plugin settings from the Illustrator document,
- * updates the corresponding Svelte stores, and loads user preferences.
- */
 export function compareVersions(v1: string, v2: string) {
   const parts1 = v1.split(".").map(Number);
   const parts2 = v2.split(".").map(Number);
@@ -256,6 +281,7 @@ export function compareVersions(v1: string, v2: string) {
 // an old graphic would switch lazy loading on.
 export async function dropStaleSettings(
   settings: SettingsObject,
+  savedVersion?: { version?: string },
 ): Promise<SettingsObject> {
   if ("png_transparent" in settings) {
     settings = { ...settings };
@@ -264,9 +290,9 @@ export async function dropStaleSettings(
     delete settings.png_transparent;
   }
   if (!("use_lazy_loader" in settings)) return settings;
-  const saved = (await evalTS("getVariable", "version")) as {
-    version?: string;
-  };
+  const saved =
+    savedVersion ??
+    ((await evalTS("getVariable", "version")) as { version?: string });
   if (saved?.version && compareVersions(saved.version, "1.0.10") >= 0)
     return settings;
   const rest = { ...settings };
@@ -284,13 +310,35 @@ export function settingsEqual(a: SettingsObject, b: SettingsObject): boolean {
   );
 }
 
-export async function fetchSettings(): Promise<void> {
+// Prepare a complete snapshot without mutating document stores across awaits.
+export async function fetchSettings(snapshot: DocumentSettingsSnapshot) {
   loadUserPreferences();
 
-  const fetchedSettings = await dropStaleSettings(
-    (await evalTS("getVariable", "ai-settings")) as SettingsObject,
-  );
+  const raw = snapshot.settings;
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    Array.isArray(raw) ||
+    !Object.values(raw).every(
+      (value) =>
+        value === null ||
+        ["string", "number", "boolean"].includes(typeof value),
+    )
+  ) {
+    throw new Error("The document's saved settings are invalid.");
+  }
+  const version = snapshot.version;
+  const fetchedSettings = await dropStaleSettings(raw as SettingsObject, {
+    version:
+      version &&
+      typeof version === "object" &&
+      "version" in version &&
+      typeof version.version === "string"
+        ? version.version
+        : undefined,
+  });
 
+  let settings = fetchedSettings;
   if (Object.keys(fetchedSettings).length === 0) {
     const usersProfiles = readFile("user-profiles.json") as Record<
       string,
@@ -298,55 +346,42 @@ export async function fetchSettings(): Promise<void> {
     > | null;
 
     if (usersProfiles && Object.keys(usersProfiles).includes("default")) {
-      settingsObject.set(usersProfiles.default);
+      settings = { ...usersProfiles.default };
     } else {
-      settingsObject.set(defaultProfile.default as SettingsObject);
+      settings = { ...defaultProfile.default };
     }
-    savedSettings.set({});
-    styles.set(await postcss().process("", { parser: safeParser }));
-    savedStyles.set(await postcss().process("", { parser: safeParser }));
-    lastSaved.set("Never");
-  } else {
-    savedSettings.set({ ...fetchedSettings });
-    settingsObject.set({ ...fetchedSettings });
-    const fetchedStyles = (await evalTS("getVariable", "css-settings")) as {
-      styleText?: string;
-    };
-    const stylesAST = await parseCSS(fetchedStyles.styleText || "");
-    savedStyles.set(
-      await postcss().process(stylesAST.root.clone(), { from: undefined }),
-    );
-    styles.set(
-      await postcss().process(stylesAST.root.clone(), { from: undefined }),
-    );
-    lastSaved.set((await evalTS("getVariable", "lastSaved")) as { time: Date });
   }
-}
-
-/**
- * Fetches only the saved (last-committed) settings from the Illustrator document.
- * Does not update the active settingsObject/styles stores.
- */
-export async function fetchSavedSettings(): Promise<void> {
-  loadUserPreferences();
-
-  const fetchedSettings = await dropStaleSettings(
-    (await evalTS("getVariable", "ai-settings")) as SettingsObject,
+  const css = snapshot.css;
+  if (
+    !css ||
+    typeof css !== "object" ||
+    ("styleText" in css && typeof css.styleText !== "string")
+  ) {
+    throw new Error("The document's saved styles are invalid.");
+  }
+  const stylesAST = await parseCSS(
+    "styleText" in css ? String(css.styleText) : "",
   );
-
-  if (Object.keys(fetchedSettings).length === 0) {
-    savedSettings.set({});
-    savedStyles.set(await postcss().process("", { parser: safeParser }));
-    lastSaved.set("Never");
-  } else {
-    savedSettings.set({ ...fetchedSettings });
-    const fetchedStyles = (await evalTS("getVariable", "css-settings")) as {
-      styleText?: string;
-    };
-    const stylesAST = await parseCSS(fetchedStyles.styleText || "");
-    savedStyles.set(
-      await postcss().process(stylesAST.root.clone(), { from: undefined }),
-    );
-    lastSaved.set((await evalTS("getVariable", "lastSaved")) as { time: Date });
-  }
+  const savedAt = snapshot.lastSaved;
+  const time =
+    savedAt &&
+    typeof savedAt === "object" &&
+    "time" in savedAt &&
+    (typeof savedAt.time === "number" || typeof savedAt.time === "string")
+      ? new Date(savedAt.time)
+      : null;
+  return {
+    settings,
+    savedSettings: { ...fetchedSettings },
+    styles: await postcss().process(stylesAST.root.clone(), {
+      from: undefined,
+    }),
+    savedStyles: await postcss().process(stylesAST.root.clone(), {
+      from: undefined,
+    }),
+    lastSaved:
+      Object.keys(fetchedSettings).length && time
+        ? { time }
+        : ("Never" as const),
+  };
 }

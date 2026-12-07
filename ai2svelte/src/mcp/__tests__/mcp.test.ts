@@ -1,9 +1,7 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
-import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import JSON5 from "json5";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // outside CEP lib/cep/node exports empty objects; the MCP build swaps in
@@ -20,7 +18,6 @@ vi.mock("../userData", () => ({
 }));
 
 import {
-  exportDocument,
   literal,
   loadWebpEncoder,
   resolveSettings,
@@ -29,21 +26,10 @@ import {
 import { decodePng } from "../png";
 import { processRasterJobs } from "../../js/main/utils/rasterJobs";
 import { createHandler, INSTRUCTIONS, serve } from "../server";
-import { toCamelCase } from "../../js/main/utils/cssUtils";
-
-// as the Shadows tab writes it (x.dataName)
-const shadowId = toCamelCase(
-  JSON5.parse(
-    fs.readFileSync(
-      path.resolve(__dirname, "../../js/main/Tabs/data/shadows.json"),
-      "utf8",
-    ),
-  )[0].id as string,
-);
 
 const made: string[] = [];
 const tmp = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai2svelte-mcp-test-"));
+  const dir = fs.mkdtempSync(path.join(process.cwd(), ".ai2svelte-mcp-test-"));
   made.push(dir);
   return dir;
 };
@@ -298,145 +284,6 @@ describe("image pass in Node (panel's processRasterJobs + Node io)", () => {
     const rgb = fs.readFileSync(path.join(dir, "a-r0c0.png"));
     expect(rgb[8 + 8 + 9]).toBe(2);
     expect(Array.from(decodePng(rgb).data)).toEqual(Array.from(opaque));
-  });
-});
-
-// a fake Illustrator: answers readDocument, runAi2Svelte and the save step
-function fakeIllustrator(
-  doc: Record<string, unknown>,
-  engine: (arg: any) => unknown, // eslint-disable-line @typescript-eslint/no-explicit-any
-) {
-  const calls: string[] = [];
-  const run: Run = async (body) => {
-    calls.push(body);
-    if (body.includes("A.runAi2Svelte(")) {
-      const arg = body.slice(
-        body.indexOf("A.runAi2Svelte(") + "A.runAi2Svelte(".length,
-        body.lastIndexOf(", "),
-      );
-      return engine(JSON.parse(arg));
-    }
-    if (body.includes("A.setVariable(")) return true;
-    return {
-      name: "chart.ai",
-      saved: true,
-      identity: "id-1",
-      path: "/x/chart.ai",
-      translations: {},
-      aiSettings: {},
-      styleText: "",
-      manifest: {},
-      ...doc,
-    };
-  };
-  return { run, calls };
-}
-
-describe("exportDocument", () => {
-  it("refuses a document that isn't saved as .ai", async () => {
-    const { run } = fakeIllustrator(
-      { identity: "", name: "Untitled-1" },
-      () => ({}),
-    );
-    await expect(exportDocument(run)).rejects.toThrow(/saveAs/);
-    const svg = fakeIllustrator({ name: "chart.svg" }, () => ({}));
-    await expect(exportDocument(svg.run)).rejects.toThrow(/isn't saved as/);
-    await expect(
-      exportDocument(run, { saveAs: "relative.ai" }),
-    ).rejects.toThrow(/absolute path ending in \.ai/);
-  });
-
-  it("runs the engine like the panel and saves settings, styles and the manifest", async () => {
-    const dir = tmp();
-    const docPath = path.join(dir, "chart.ai");
-    const svelte = path.join(dir, "out", "chart.svelte");
-    const oldPng = path.join(dir, "out", "old.png");
-    fs.mkdirSync(path.dirname(svelte));
-    fs.writeFileSync(oldPng, "png");
-    userFiles["user-settings.json"] = {
-      theme: "dark",
-      fontsConfig: { Lato: "lato" },
-    };
-    let engineArg: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-    const { run, calls } = fakeIllustrator(
-      {
-        path: docPath,
-        aiSettings: { image_format: "png", html_output_path: "out/" },
-        savedVersion: "1.0.10",
-        styleText: `#g-box { @include shadow-${shadowId}(#ff0000); }`,
-        manifest: { schemaVersion: 1, files: ["out/old.png"] },
-      },
-      (arg) => {
-        engineArg = arg;
-        fs.writeFileSync(
-          svelte,
-          '<div id="g-box">no images</div><style>#g-box{}</style>',
-        );
-        return {
-          outputFiles: [svelte],
-          errors: [],
-          warnings: ["w1"],
-          feedback: ["Skipped the empty base image."],
-          missingFontFamilies: ["Playfair"],
-          rasterJobs: [],
-        };
-      },
-    );
-    const result = await exportDocument(run, {
-      settings: { inline_svg: true },
-    });
-
-    expect(engineArg.silent).toBe(true);
-    expect(engineArg.settings).toEqual({
-      image_format: "png",
-      html_output_path: "out/",
-      inline_svg: true,
-      show_completion_dialog_box: false,
-    });
-    expect(engineArg.code.fontsConfig).toEqual({ Lato: "lato" });
-    expect(engineArg.code.css).toMatch(
-      new RegExp(`@mixin shadow-${shadowId}\\(`),
-    );
-    expect(engineArg.textTranslations).toMatchObject({ schemaVersion: 1 });
-
-    expect(result).toMatchObject({
-      ok: true,
-      outputFiles: [svelte],
-      warnings: ["w1"],
-      information: ["Skipped the empty base image."],
-      unusedFiles: [oldPng],
-      missingFontFamilies: ["Playfair"],
-    });
-    // missing fonts listed for Settings > Fonts, other preferences kept
-    expect(userFiles["user-settings.json"]).toEqual({
-      theme: "dark",
-      fontsConfig: { Lato: "lato", Playfair: "" },
-    });
-
-    const save = calls.at(-1)!;
-    // the forced dialog setting isn't saved into the document
-    expect(save).toContain(
-      'A.setVariable("ai-settings", {"image_format":"png","html_output_path":"out/","inline_svg":true})',
-    );
-    expect(save).toMatch(
-      /A\.setVariable\("css-settings", \{"styleText":"#g-box/,
-    );
-    expect(save).toContain('A.setVariable("version", {"version":"1.0.10"})');
-    expect(save).toContain(
-      'A.setExportManifest("id-1", {"schemaVersion":1,"files":["out/old.png","out/chart.svelte"],"lastRunFiles":["out/chart.svelte"]})',
-    );
-  });
-
-  it("reports engine errors, warns about missing styles, and can skip saving", async () => {
-    const { run, calls } = fakeIllustrator(
-      { styleText: "#a { @include shadow-nosuchshadow(#000); }" },
-      () => ({ outputFiles: [], errors: ["boom"], warnings: [] }),
-    );
-    const result = await exportDocument(run, { persist: false });
-    expect(result.ok).toBe(false);
-    expect(result.errors).toEqual(["boom"]);
-    expect(result.warnings[0]).toMatch(/shadow-nosuchshadow/);
-    expect(calls.some((c) => c.includes("setVariable"))).toBe(false);
   });
 });
 

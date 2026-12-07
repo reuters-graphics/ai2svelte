@@ -23,6 +23,12 @@ const active = {
   translated: 2,
   untranslated: 1,
 };
+const saveState = {
+  identity: active.sourceIdentity,
+  name: "source.ai",
+  saved: true,
+  fullPath: "/source.ai",
+};
 
 describe("text preview controller", () => {
   beforeEach(() => {
@@ -36,18 +42,25 @@ describe("text preview controller", () => {
 
   it("serializes language changes and ignores internal activation events", async () => {
     let finish!: (value: typeof active) => void;
-    evalTS.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+    evalTS.mockImplementation((name: string) =>
+      name === "getDocumentSaveState"
+        ? Promise.resolve(saveState)
+        : new Promise((resolve) => {
+            finish = resolve;
+          }),
     );
     const pending = selectPreviewLanguage(active.sourceIdentity, "fr");
     expect(await reconcileTextPreview()).toBe(true);
     expect(await selectPreviewLanguage(active.sourceIdentity, "de")).toBe(
       false,
     );
-    expect(evalTS).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect(evalTS).toHaveBeenCalledWith(
+      "beginTextPreview",
+      active.sourceIdentity,
+      "fr",
+      false,
+    );
     finish(active);
     expect(await pending).toBe(true);
     expect(textPreview.language).toBe("fr");
@@ -69,11 +82,13 @@ describe("text preview controller", () => {
   it("ignores an older activation response after a language switch commits", async () => {
     let finishStatus!: (value: typeof inactive) => void;
     evalTS.mockImplementation((name: string) =>
-      name === "getTextPreviewStatus"
-        ? new Promise((resolve) => {
-            finishStatus = resolve;
-          })
-        : Promise.resolve(active),
+      name === "getDocumentSaveState"
+        ? Promise.resolve(saveState)
+        : name === "getTextPreviewStatus"
+          ? new Promise((resolve) => {
+              finishStatus = resolve;
+            })
+          : Promise.resolve(active),
     );
     const pending = reconcileTextPreview();
     expect(await selectPreviewLanguage(active.sourceIdentity, "fr")).toBe(true);

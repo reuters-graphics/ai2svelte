@@ -34,7 +34,17 @@
   import { evalTS } from "../../../lib/utils/bolt";
 
   // DATA IMPORTS
-  import { styles, updateInProgress, commitStyles } from "../../stores";
+  import {
+    styles,
+    updateInProgress,
+    commitStyles,
+    settingsDocumentIdentity,
+    recordStyleDraft,
+    flushStyleDraft,
+    styleDrafts,
+    styleDraftTick,
+    settingsConflictBlocked,
+  } from "../../stores";
 
   // OTHER LIB IMPORTS
   import postcss from "postcss";
@@ -57,7 +67,6 @@
   import Shadows from "./Shadows.svelte";
   import Animations from "./Animations.svelte";
   import { stringToStyles } from "./utils";
-  import { debounce } from "../../utils/utils";
 
   let activeTab: string = $state("shadows");
   let activeFormat: string = $state("UI");
@@ -72,9 +81,10 @@
   let cssString: string = $derived.by(() => {
     // don't update while its fetching settings from AI
     if (!$updateInProgress) {
-      const string = $styles?.root?.toString() || "";
-
-      return string;
+      // an edit still waiting to parse is what the editor must keep showing
+      void $styleDraftTick;
+      const pending = styleDrafts[$settingsDocumentIdentity];
+      return pending?.text ?? ($styles?.root?.toString() || "");
     }
     return "";
   });
@@ -118,15 +128,23 @@
   }
 
   // init styles to a POSTCSS AST format
-  async function initiateStyles() {
+  async function initiateStyles(owner: string) {
     if ($styles == undefined || Object.keys($styles).length == 0) {
-      $styles = await postcss().process("", { parser: safeParser });
+      const empty = await postcss().process("", { parser: safeParser });
+      if (
+        owner === $settingsDocumentIdentity &&
+        !$updateInProgress &&
+        $styles == undefined
+      ) {
+        $styles = empty;
+      }
     }
   }
 
   onMount(() => {
+    const owner = $settingsDocumentIdentity;
     (async () => {
-      await initiateStyles();
+      await initiateStyles(owner);
       if (window.cep) {
         initialLoad = true;
         ensureSelectionListener();
@@ -136,6 +154,14 @@
     })();
     return () => {
       if (activeHandler === detectIdentifier) activeHandler = null;
+      // Leaving the tab must not hide or lose a pending edit: parse and
+      // commit it now (it stays owned by its document if that has changed).
+      if (styleTimer) {
+        clearTimeout(styleTimer);
+        styleTimer = undefined;
+      }
+      const currentOwner = $settingsDocumentIdentity;
+      if (styleDrafts[currentOwner]) void flushStyleDraft(currentOwner);
     };
   });
 
@@ -162,13 +188,30 @@
    * Updates the `$styles` store with the new styles.
    * Ignores errors to allow for incomplete or in-progress user input.
    */
-  async function updateStyle(string: string): Promise<void> {
-    await commitStyles(stringToStyles(string) as Promise<Result<Root>>);
+  async function updateStyle(
+    string: string,
+    identity: string,
+    revision: number,
+  ): Promise<void> {
+    await commitStyles(
+      stringToStyles(string) as Promise<Result<Root>>,
+      identity,
+      revision,
+    );
   }
 
-  // Debounced wrapper — PostCSS parsing + Prettier formatting on every keystroke
-  // is expensive; we wait for a 250ms pause before committing the update.
-  const debouncedUpdateStyle = debounce(updateStyle, 250);
+  let styleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function queueStyleUpdate(string: string): void {
+    const identity = $settingsDocumentIdentity;
+    if (!identity || $updateInProgress || $settingsConflictBlocked) return;
+    const revision = recordStyleDraft(identity, string);
+    if (styleTimer) clearTimeout(styleTimer);
+    styleTimer = setTimeout(() => {
+      styleTimer = undefined;
+      void updateStyle(string, identity, revision);
+    }, 250);
+  }
 
   function fetchSelectorFromEditor(): void {
     if (!codeEditor) return;
@@ -209,7 +252,9 @@
     <Input label="Selector" type="text" bind:value={stylesState.cssSelector} />
   </div>
 
-  <ExtraConfigs {activeTab} {activeFormat} />
+  {#if !$updateInProgress && !$settingsConflictBlocked}
+    <ExtraConfigs {activeTab} {activeFormat} />
+  {/if}
 
   <div class="styles-card">
     <SectionTabBar
@@ -238,8 +283,10 @@
             bind:editor={codeEditor}
             bind:textValue={editableCssString}
             type="css"
+            ownerKey={$settingsDocumentIdentity}
+            readonly={$updateInProgress || $settingsConflictBlocked}
             onUpdate={(e: string) => {
-              debouncedUpdateStyle(e);
+              queueStyleUpdate(e);
               getStyleIdentifier();
               fetchSelectorFromEditor();
             }}

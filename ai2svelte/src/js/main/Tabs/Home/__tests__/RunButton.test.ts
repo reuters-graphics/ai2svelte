@@ -8,11 +8,15 @@ import postcss from "postcss";
 import {
   triggerWave,
   ai2svelteInProgress,
+  settingsDocumentIdentity,
+  settingsObject,
+  updateInProgress,
   styles,
   trackedExportFiles,
   trackedExportDocument,
   unusedExportFiles,
   unusedExportDocument,
+  recordStyleDraft,
 } from "../../../stores";
 import RunButton from "../RunButton.svelte";
 import { evalTS } from "../../../../__mocks__/bolt";
@@ -21,6 +25,8 @@ import { textPreview } from "../../../utils/textPreview.svelte";
 import { logEvent } from "../../../utils/debugLog";
 import * as rasterJobs from "../../../utils/rasterJobs";
 import { refreshExportCleanup } from "../../../utils/exportCleanup";
+import { writeFile } from "../../../utils/utils";
+import { reconcileWrite } from "../../../utils/documentSettings";
 
 vi.mock("../../../../lib/cep/node", async () => ({
   fs: {
@@ -34,6 +40,18 @@ vi.mock("../../../utils/debugLog", () => ({
   lastSnapshot: vi.fn(),
   logEvent: vi.fn(),
   withSnapshot: async (callback: () => unknown) => callback(),
+}));
+vi.mock("../../../utils/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/utils")>()),
+  writeFile: vi.fn(),
+}));
+vi.mock("../../../utils/documentSettings", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../../utils/documentSettings")>();
+  return { ...original, reconcileWrite: vi.fn(original.reconcileWrite) };
+});
+vi.mock("../../../utils/saveConsent", () => ({
+  authorizeOriginalSave: vi.fn().mockResolvedValue(false),
 }));
 
 // RunButton calls evalTS only when window.cep is truthy.
@@ -69,6 +87,8 @@ describe("RunButton", () => {
     Object.assign(textPreview, { active: false, busy: false, blocked: false });
     triggerWave.set(null);
     ai2svelteInProgress.set(false);
+    settingsDocumentIdentity.set("session-1");
+    updateInProgress.set(false);
     trackedExportFiles.set([]);
     trackedExportDocument.set(null);
     unusedExportFiles.set([]);
@@ -142,8 +162,9 @@ describe("RunButton", () => {
     beforeEach(() => {
       stubCep();
       evalTS.mockImplementation(async (fn: string) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "fetchExportDocument") return translationDocument();
         if (fn === "getExportManifest") return {};
+        if (fn === "setSettingsTransaction") return { state: "committed" };
         if (fn === "runAi2Svelte") {
           return { missingFontFamilies: [], errors: [], warnings: [] };
         }
@@ -155,6 +176,118 @@ describe("RunButton", () => {
     afterEach(() => {
       unstubCep();
       vi.useRealTimers();
+    });
+
+    it("blocks Run while document settings are loading", async () => {
+      updateInProgress.set(true);
+      render(RunButton);
+      const button = screen.getByRole("button");
+      expect(button).toBeDisabled();
+      await user.click(button);
+      await vi.runAllTimersAsync();
+      expect(evalTS).not.toHaveBeenCalled();
+    });
+
+    it.each(["loading", "changed"] as const)(
+      "aborts before host work when settings are %s during the Run delay",
+      async (state) => {
+        const refreshSettings = vi.fn();
+        render(RunButton, { refreshSettings });
+        await user.click(screen.getByRole("button"));
+        if (state === "loading") updateInProgress.set(true);
+        else settingsDocumentIdentity.set("session-2");
+
+        await vi.runAllTimersAsync();
+        expect(evalTS).not.toHaveBeenCalled();
+        expect(refreshSettings).toHaveBeenCalledWith(true);
+        expect(get(triggerWave)).toBeNull();
+        expect(get(ai2svelteInProgress)).toBe(false);
+      },
+    );
+
+    it("reloads instead of exporting when settings have no document owner", async () => {
+      settingsDocumentIdentity.set("");
+      const refreshSettings = vi.fn();
+      render(RunButton, { refreshSettings });
+      await user.click(screen.getByRole("button"));
+      await vi.runAllTimersAsync();
+      expect(evalTS).not.toHaveBeenCalled();
+      expect(refreshSettings).toHaveBeenCalledWith(true);
+    });
+
+    it.each(["fetchExportDocument", "runAi2Svelte"])(
+      "stops and preserves drafts when %s rejects a stale document",
+      async (rejectedFunction) => {
+        evalTS.mockImplementation(async (fn: string) => {
+          if (fn === rejectedFunction)
+            throw { name: "DocumentChangedError", message: "Document changed" };
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return {};
+          return true;
+        });
+        const refreshSettings = vi.fn();
+        render(RunButton, { refreshSettings });
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+
+        expect(refreshSettings).toHaveBeenCalledWith(true);
+        expect(evalTS.mock.calls.some(([fn]) => fn === "setVariable")).toBe(
+          false,
+        );
+        expect(evalTS.mock.calls.some(([fn]) => fn === "finishAi2Svelte")).toBe(
+          false,
+        );
+        if (rejectedFunction === "fetchExportDocument")
+          expect(evalTS.mock.calls.some(([fn]) => fn === "runAi2Svelte")).toBe(
+            false,
+          );
+        expect(get(triggerWave)).toBeNull();
+        expect(get(ai2svelteInProgress)).toBe(false);
+      },
+    );
+
+    it("keeps export and persistence bound to the settings captured before host awaits", async () => {
+      const initialSettings = get(settingsObject);
+      settingsObject.set({ ...initialSettings, project_name: "document-a" });
+      evalTS.mockImplementation(async (fn: string) => {
+        if (fn === "fetchExportDocument") {
+          settingsObject.set({
+            ...initialSettings,
+            project_name: "document-b",
+          });
+          return translationDocument();
+        }
+        if (fn === "getExportManifest") return {};
+        if (fn === "runAi2Svelte")
+          return { missingFontFamilies: [], errors: [], warnings: [] };
+        return true;
+      });
+      render(RunButton);
+      await user.click(screen.getByRole("button"));
+      await vi.runAllTimersAsync();
+
+      expect(evalTS).toHaveBeenCalledWith(
+        "runAi2Svelte",
+        expect.objectContaining({
+          settings: expect.objectContaining({ project_name: "document-a" }),
+        }),
+        "/project/map.ai",
+        "session-1",
+        false,
+        expect.any(String),
+      );
+      expect(evalTS).toHaveBeenCalledWith(
+        "setSettingsTransaction",
+        expect.objectContaining({
+          "ai-settings": expect.objectContaining({
+            project_name: "document-a",
+          }),
+        }),
+        "session-1",
+        "",
+        "/project/map.ai",
+      );
+      settingsObject.set(initialSettings);
     });
 
     it('calls evalTS("runAi2Svelte") with settings and CSS code when clicked', async () => {
@@ -169,12 +302,16 @@ describe("RunButton", () => {
           code: expect.any(Object),
         }),
         "/project/map.ai",
+        "session-1",
+        false,
+        expect.any(String),
       );
     });
 
     it("keeps output paths returned by the latest export for cleanup", async () => {
       evalTS.mockImplementation(async (fn: string) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "fetchExportDocument") return translationDocument();
+        if (fn === "setSettingsTransaction") return { state: "committed" };
         return fn === "runAi2Svelte"
           ? {
               missingFontFamilies: [],
@@ -209,10 +346,14 @@ describe("RunButton", () => {
           outputFiles: ["/output/asset.webp", "/output/fallback.png"],
         });
       evalTS.mockImplementation(async (name: string) => {
-        if (name === "fetchTextTranslationDocument")
+        if (
+          name === "fetchExportDocument" ||
+          name === "fetchTextTranslationDocument"
+        )
           return translationDocument();
         if (name === "getExportManifest")
           return { schemaVersion: 1, files: ["../output/older.svg"] };
+        if (name === "setSettingsTransaction") return { state: "committed" };
         return name === "runAi2Svelte"
           ? {
               missingFontFamilies: [],
@@ -237,24 +378,28 @@ describe("RunButton", () => {
         "/output/fallback.png",
       ]);
       expect(evalTS).toHaveBeenCalledWith(
-        "setExportManifest",
+        "setSettingsTransaction",
+        expect.objectContaining({
+          "ai2svelte-export-manifest": {
+            schemaVersion: 1,
+            files: [
+              "../output/older.svg",
+              "../output/current.svelte",
+              "../output/real.png",
+              "../output/asset.webp",
+              "../output/fallback.png",
+            ],
+            lastRunFiles: [
+              "../output/current.svelte",
+              "../output/real.png",
+              "../output/asset.webp",
+              "../output/fallback.png",
+            ],
+          },
+        }),
+        "session-1",
+        "",
         "/project/map.ai",
-        {
-          schemaVersion: 1,
-          files: [
-            "../output/older.svg",
-            "../output/current.svelte",
-            "../output/real.png",
-            "../output/asset.webp",
-            "../output/fallback.png",
-          ],
-          lastRunFiles: [
-            "../output/current.svelte",
-            "../output/real.png",
-            "../output/asset.webp",
-            "../output/fallback.png",
-          ],
-        },
       );
       rasterSpy.mockRestore();
     });
@@ -274,7 +419,10 @@ describe("RunButton", () => {
           return { ...translationDocument(), manifest };
         }
         if (name === "getActiveDocumentIdentity") return "/project/map.ai";
-        if (name === "fetchTextTranslationDocument")
+        if (
+          name === "fetchExportDocument" ||
+          name === "fetchTextTranslationDocument"
+        )
           return translationDocument();
         if (name === "getExportManifest") return manifest;
         if (name === "setExportManifest") {
@@ -319,8 +467,14 @@ describe("RunButton", () => {
         '<img src="../output/used.png">',
       );
       evalTS.mockImplementation(async (fn: string, ...args: unknown[]) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "fetchExportDocument") return translationDocument();
         if (fn === "getExportManifest") return manifest;
+        if (fn === "setSettingsTransaction") {
+          manifest = (args[0] as Record<string, typeof manifest>)[
+            "ai2svelte-export-manifest"
+          ];
+          return { state: "committed" };
+        }
         if (fn === "setExportManifest") {
           manifest = args[1] as typeof manifest;
           return true;
@@ -373,8 +527,18 @@ describe("RunButton", () => {
       );
       vi.mocked(fs.unlinkSync).mockImplementation(() => undefined);
       evalTS.mockImplementation(async (fn: string, ...args: unknown[]) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (
+          fn === "fetchExportDocument" ||
+          fn === "fetchTextTranslationDocument"
+        )
+          return translationDocument();
         if (fn === "getExportManifest") return manifest;
+        if (fn === "setSettingsTransaction") {
+          manifest = (args[0] as Record<string, typeof manifest>)[
+            "ai2svelte-export-manifest"
+          ];
+          return { state: "committed" };
+        }
         if (fn === "setExportManifest") {
           manifest = args[1] as typeof manifest;
           return true;
@@ -410,48 +574,114 @@ describe("RunButton", () => {
       );
     });
 
-    it("does not offer deletion when the latest Svelte output cannot be read", async () => {
-      const manifest = {
-        schemaVersion: 1 as const,
-        files: ["../output/unused.svg"],
-      };
-      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      vi.mocked(fs.existsSync).mockReturnValue(true);
-      vi.mocked(fs.readFileSync).mockImplementation(() => {
-        throw new Error("unreadable component");
-      });
-      evalTS.mockImplementation(async (fn: string) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
-        if (fn === "getExportManifest") return manifest;
-        return fn === "runAi2Svelte"
-          ? {
-              missingFontFamilies: [],
-              errors: [],
-              warnings: [],
-              outputFiles: ["/output/current.svelte"],
-            }
-          : true;
-      });
+    it.each([
+      { outputFiles: ["/output/current.svelte"] },
+      { outputFiles: ["/output/current.svelte", "/output/step3.svelte"] },
+    ])(
+      "preserves assets used by earlier batch components when exporting $outputFiles",
+      async ({ outputFiles }) => {
+        const manifest = {
+          schemaVersion: 1 as const,
+          files: [
+            "../output/step1.svelte",
+            "../output/step1.png",
+            "../output/current.svelte",
+            "../output/replaced.png",
+            "../output/unused.svg",
+          ],
+        };
+        vi.mocked(fs.readFileSync).mockImplementation((file) =>
+          file === "/output/step1.svelte"
+            ? '<img src="./step1.png">'
+            : '<img src="./current.webp">',
+        );
+        evalTS.mockImplementation(async (fn: string) => {
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return manifest;
+          if (fn === "setSettingsTransaction") return { state: "committed" };
+          return fn === "runAi2Svelte"
+            ? {
+                missingFontFamilies: [],
+                errors: [],
+                warnings: [],
+                outputFiles: [...outputFiles, "/output/current.webp"],
+              }
+            : true;
+        });
 
-      render(RunButton);
-      await user.click(screen.getByRole("button", { name: /Run AI2SVELTE/i }));
-      await vi.runAllTimersAsync();
+        render(RunButton);
+        await user.click(
+          screen.getByRole("button", { name: /Run AI2SVELTE/i }),
+        );
+        await vi.runAllTimersAsync();
 
-      expect(get(unusedExportFiles)).toEqual([]);
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(errorSpy).toHaveBeenCalledWith(
-        "[ai2svelte] couldn't read exported Svelte files for cleanup review:",
-        expect.any(Error),
-      );
-      errorSpy.mockRestore();
-    });
+        expect(get(unusedExportFiles)).toEqual([
+          "/output/replaced.png",
+          "/output/unused.svg",
+        ]);
+        expect(screen.getByRole("dialog")).not.toHaveTextContent(
+          "/output/step1.png",
+        );
+        expect(fs.readFileSync).toHaveBeenCalledWith(
+          "/output/step1.svelte",
+          "utf8",
+        );
+      },
+    );
+
+    it.each(["current", "earlier"])(
+      "does not offer deletion when the %s Svelte output cannot be read",
+      async (unreadable) => {
+        const manifest = {
+          schemaVersion: 1 as const,
+          files: ["../output/unused.svg", "../output/earlier.svelte"],
+        };
+        const errorSpy = vi
+          .spyOn(console, "error")
+          .mockImplementation(() => {});
+        vi.mocked(fs.existsSync).mockReturnValue(true);
+        vi.mocked(fs.readFileSync).mockImplementation((file) => {
+          if (file === `/output/${unreadable}.svelte`)
+            throw new Error("unreadable component");
+          return "";
+        });
+        evalTS.mockImplementation(async (fn: string) => {
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return manifest;
+          return fn === "runAi2Svelte"
+            ? {
+                missingFontFamilies: [],
+                errors: [],
+                warnings: [],
+                outputFiles: ["/output/current.svelte"],
+              }
+            : true;
+        });
+
+        render(RunButton);
+        await user.click(
+          screen.getByRole("button", { name: /Run AI2SVELTE/i }),
+        );
+        await vi.runAllTimersAsync();
+
+        expect(get(unusedExportFiles)).toEqual([]);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(errorSpy).toHaveBeenCalledWith(
+          "[ai2svelte] couldn't read exported Svelte files for cleanup review:",
+          expect.any(Error),
+        );
+        errorSpy.mockRestore();
+      },
+    );
 
     it("preserves the wave source after a successful export longer than two seconds", async () => {
       let finishExport!: (value: unknown) => void;
       evalTS.mockImplementation((fn: string) => {
-        if (fn === "fetchTextTranslationDocument") {
+        if (fn === "fetchExportDocument") {
           return Promise.resolve(translationDocument());
         }
+        if (fn === "setSettingsTransaction")
+          return Promise.resolve({ state: "committed" });
         return fn === "runAi2Svelte"
           ? new Promise((resolve) => (finishExport = resolve))
           : Promise.resolve(true);
@@ -485,6 +715,244 @@ describe("RunButton", () => {
       await vi.runAllTimersAsync();
     });
 
+    describe("failure and commit policy", () => {
+      const toasts = (spy: { mock: { calls: unknown[][] } }): string[] =>
+        spy.mock.calls
+          .map(
+            ([, options]) =>
+              (options as { props?: { message?: string } })?.props?.message,
+          )
+          .filter((message): message is string => !!message);
+      const wrote = (name: string) =>
+        evalTS.mock.calls.some(([fn]) => fn === name);
+      const engine = (over: Record<string, unknown> = {}) => ({
+        missingFontFamilies: ["Playfair"],
+        errors: [],
+        warnings: [],
+        rasterJobs: [],
+        ...over,
+      });
+      const host =
+        (overrides: Record<string, () => unknown> = {}) =>
+        async (fn: string) => {
+          if (overrides[fn]) return overrides[fn]();
+          if (fn === "fetchExportDocument") return translationDocument();
+          if (fn === "getExportManifest") return {};
+          if (fn === "setSettingsTransaction")
+            return { state: "committed", revision: "rev-2" };
+          if (fn === "runAi2Svelte") return engine();
+          return true;
+        };
+
+      beforeEach(() => {
+        vi.mocked(writeFile).mockClear();
+        vi.mocked(reconcileWrite).mockClear();
+      });
+
+      it.each([
+        [
+          "engine errors",
+          { runAi2Svelte: () => engine({ errors: ["boom"] }) },
+          "boom",
+        ],
+        [
+          "an engine exception",
+          {
+            runAi2Svelte: () => {
+              throw new Error("ExtendScript crashed");
+            },
+          },
+          "ExtendScript crashed",
+        ],
+        [
+          "a failed document read before the engine",
+          {
+            fetchExportDocument: () => {
+              throw new Error("host down");
+            },
+          },
+          "host down",
+        ],
+        [
+          "a failure while finishing the image pass",
+          {
+            runAi2Svelte: () =>
+              engine({
+                rasterJobs: [
+                  { src: "a", dest: "a", format: "png24", quality: 80 },
+                ],
+              }),
+            finishAi2Svelte: () => {
+              throw new Error("progress bar failed");
+            },
+          },
+          "progress bar failed",
+        ],
+      ])(
+        "%s: explains the failure, keeps saved metadata and writes nothing",
+        async (_name, overrides, reason) => {
+          const mountSpy = vi.spyOn(Svelte, "mount");
+          const jobSpy = vi
+            .spyOn(rasterJobs, "processRasterJobs")
+            .mockResolvedValue({
+              failed: [],
+              converted: 1,
+              dropped: 0,
+              keptAsPng: 0,
+              outputFiles: [],
+            });
+          evalTS.mockImplementation(host(overrides));
+          render(RunButton);
+          await user.click(screen.getByRole("button"));
+          await vi.runAllTimersAsync();
+
+          const message = toasts(mountSpy).find((m) => m.includes(reason));
+          expect(message).toMatch(
+            /previously saved ai2svelte settings and styles were kept/,
+          );
+          expect(message).toMatch(/unsaved draft/);
+          expect(message).toMatch(/were not removed/);
+          expect(message).not.toMatch(/rolled back|restored|reverted/i);
+          expect(wrote("setSettingsTransaction")).toBe(false);
+          expect(writeFile).not.toHaveBeenCalled();
+          expect(get(triggerWave)).toBeNull();
+          jobSpy.mockRestore();
+        },
+      );
+
+      it("an image pass that throws keeps the saved tuple and shows the shared message", async () => {
+        const mountSpy = vi.spyOn(Svelte, "mount");
+        const jobSpy = vi
+          .spyOn(rasterJobs, "processRasterJobs")
+          .mockRejectedValue(new Error("decoder crashed"));
+        evalTS.mockImplementation(host());
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(
+          toasts(mountSpy).find((m) => m.includes("decoder crashed")),
+        ).toMatch(
+          /older|previously saved ai2svelte settings and styles were kept/,
+        );
+        expect(wrote("setSettingsTransaction")).toBe(false);
+        expect(writeFile).not.toHaveBeenCalled();
+        jobSpy.mockRestore();
+      });
+
+      it("an unfinished image job keeps the saved tuple, the draft and the preferences", async () => {
+        const mountSpy = vi.spyOn(Svelte, "mount");
+        const jobSpy = vi
+          .spyOn(rasterJobs, "processRasterJobs")
+          .mockResolvedValue({
+            failed: [
+              { src: "a.png", dest: "a.webp", format: "webp", quality: 80 },
+            ],
+            converted: 0,
+            dropped: 0,
+            keptAsPng: 0,
+            outputFiles: [],
+          } as never);
+        evalTS.mockImplementation(host());
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(
+          toasts(mountSpy).find((m) =>
+            m.includes("image job(s) did not finish"),
+          ),
+        ).toMatch(/unsaved draft/);
+        expect(wrote("setSettingsTransaction")).toBe(false);
+        expect(writeFile).not.toHaveBeenCalled();
+        expect(get(triggerWave)).toBeNull();
+        jobSpy.mockRestore();
+      });
+
+      it("warnings and a usable fallback still count as success and commit", async () => {
+        const jobSpy = vi
+          .spyOn(rasterJobs, "processRasterJobs")
+          .mockResolvedValue({
+            failed: [],
+            converted: 0,
+            dropped: 0,
+            keptAsPng: 2,
+            outputFiles: [],
+          });
+        evalTS.mockImplementation(
+          host({
+            runAi2Svelte: () => engine({ warnings: ["font substituted"] }),
+          }),
+        );
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(wrote("setSettingsTransaction")).toBe(true);
+        expect(writeFile).toHaveBeenCalledTimes(1);
+        expect(get(triggerWave)).not.toBeNull();
+        jobSpy.mockRestore();
+      });
+
+      it("does not touch font preferences when the metadata commit fails", async () => {
+        const mountSpy = vi.spyOn(Svelte, "mount");
+        evalTS.mockImplementation(
+          host({
+            setSettingsTransaction: () => ({
+              state: "unchanged",
+              reason: "external edit",
+            }),
+          }),
+        );
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(writeFile).not.toHaveBeenCalled();
+        expect(
+          toasts(mountSpy).find((m) => m.includes("external edit")),
+        ).toMatch(/draft remains/);
+        expect(get(triggerWave)).toBeNull();
+      });
+
+      it("exports a pending Styles edit instead of the older parsed CSS", async () => {
+        settingsDocumentIdentity.set("session-1");
+        styles.set(
+          await postcss().process(".old { color: blue; }", {
+            parser: safeParser,
+          }),
+        );
+        recordStyleDraft("session-1", ".new { color: red; }");
+        evalTS.mockImplementation(host());
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        const call = evalTS.mock.calls.find(([fn]) => fn === "runAi2Svelte")!;
+        expect(call[1].code.css).toContain(".new");
+        expect(call[1].code.css).not.toContain(".old");
+        const save = evalTS.mock.calls.find(
+          ([fn]) => fn === "setSettingsTransaction",
+        )!;
+        expect(save[1]["css-settings"].styleText).toContain(".new");
+      });
+
+      it("records the commit for its own document when another is active by then", async () => {
+        evalTS.mockImplementation(
+          host({
+            setSettingsTransaction: () => {
+              settingsDocumentIdentity.set("session-2");
+              return { state: "committed", revision: "rev-2" };
+            },
+          }),
+        );
+        render(RunButton);
+        await user.click(screen.getByRole("button"));
+        await vi.runAllTimersAsync();
+        expect(reconcileWrite).toHaveBeenCalledWith(
+          expect.objectContaining({ identity: "session-1", revision: "rev-2" }),
+        );
+        // B stays active and untouched: no reload was forced
+        expect(get(settingsDocumentIdentity)).toBe("session-2");
+        settingsDocumentIdentity.set("session-1");
+      });
+    });
+
     it("shows an error toast when evalTS rejects", async () => {
       // Spy on Svelte's mount so we can verify RunButton called it with the
       // correct Toast component and error message, without relying on whether
@@ -500,7 +968,9 @@ describe("RunButton", () => {
         expect.any(Function),
         expect.objectContaining({
           props: expect.objectContaining({
-            message: expect.stringMatching(/Error running ai2svelte/),
+            message: expect.stringMatching(
+              /ExtendScript crashed[\s\S]*previously saved ai2svelte settings and styles were kept[\s\S]*unsaved draft/,
+            ),
           }),
         }),
       );
@@ -517,20 +987,22 @@ describe("RunButton", () => {
       expect(get(ai2svelteInProgress)).toBe(false);
     });
 
-    it('calls evalTS("setVariable") to persist settings after a successful run', async () => {
+    it("calls the guarded settings transaction after a successful run", async () => {
       render(RunButton);
       await user.click(screen.getByRole("button"));
       await vi.runAllTimersAsync();
       expect(evalTS).toHaveBeenCalledWith(
-        "setVariable",
-        "ai-settings",
-        expect.any(Object),
+        "setSettingsTransaction",
+        expect.objectContaining({ "ai-settings": expect.any(Object) }),
+        "session-1",
+        expect.any(String),
+        "/project/map.ai",
       );
     });
 
     it("does not set triggerWave when the engine reports errors", async () => {
       evalTS.mockImplementation(async (fn: string) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
+        if (fn === "fetchExportDocument") return translationDocument();
         return fn === "runAi2Svelte"
           ? { missingFontFamilies: [], errors: ["x"], warnings: [] }
           : true;
@@ -545,8 +1017,9 @@ describe("RunButton", () => {
     it("shows a toast when settings could not be saved", async () => {
       const mountSpy = vi.spyOn(Svelte, "mount");
       evalTS.mockImplementation(async (fn: string) => {
-        if (fn === "fetchTextTranslationDocument") return translationDocument();
-        if (fn === "setVariable") return false;
+        if (fn === "fetchExportDocument") return translationDocument();
+        if (fn === "setSettingsTransaction")
+          return { state: "unchanged", reason: "external revision changed" };
         return { missingFontFamilies: [], errors: [], warnings: [] };
       });
       render(RunButton);
@@ -556,7 +1029,7 @@ describe("RunButton", () => {
         expect.any(Function),
         expect.objectContaining({
           props: expect.objectContaining({
-            message: expect.stringMatching(/could not be saved/),
+            message: expect.stringMatching(/not saved/),
           }),
         }),
       );
@@ -654,7 +1127,7 @@ describe("RunButton", () => {
     it("ignores a second click while the export is pending", async () => {
       let resolve!: (v: unknown) => void;
       evalTS.mockImplementation((fn: string) => {
-        if (fn === "fetchTextTranslationDocument") {
+        if (fn === "fetchExportDocument") {
           return Promise.resolve(translationDocument());
         }
         return fn === "runAi2Svelte"

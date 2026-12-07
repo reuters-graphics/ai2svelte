@@ -595,6 +595,8 @@ try {
     assert.match(value.selector, /^#g-.*headline$/, JSON.stringify(value));
     assert.equal(value.selected[0].type, "TextFrame");
     headline = value.selector;
+    // Illustrator marks the disposable test document dirty when selection changes.
+    jsx(`app.activeDocument.save(); return "";`);
   });
 
   await test("styles: addStyles merges, keeps existing styles, and the SCSS compiles", async () => {

@@ -10,6 +10,7 @@
     active: boolean;
     delay?: number;
     definition: string;
+    disabled?: boolean;
     onChange: () => void;
   }
 
@@ -18,6 +19,7 @@
     animationArguments,
     animationRule,
     definition,
+    disabled = false,
     candidate = "shape",
     active = $bindable(false),
     onChange = () => {},
@@ -92,6 +94,7 @@
 
 {#if mounted}
   <button
+    {disabled}
     class="card card-animation {active ? 'focused' : ''}"
     onclick={() => {
       active = !active;

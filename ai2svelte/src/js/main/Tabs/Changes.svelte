@@ -5,7 +5,16 @@
     savedStyles,
     styles,
     updateInProgress,
+    settingsConflictBlocked,
+    settingsDocumentIdentity,
+    documentSettingsRevision,
+    documentLoadEpoch,
+    ai2svelteInProgress,
+    lastSaved,
   } from "../stores";
+  import { confirmAction } from "../utils/confirmAction";
+  import { reconcileWrite } from "../utils/documentSettings";
+  import { fetchSettings } from "../utils/utils";
 
   // COMPONENT
   import { mount } from "svelte";
@@ -16,14 +25,16 @@
   import { version } from "../../../shared/shared";
   import { evalTS } from "../../lib/utils/bolt";
 
-  // LIB IMPORTS
-  import { diffLines } from "diff";
-
-  type ComparisonRow = {
-    value: string;
-    status: "added" | "removed" | "modified" | "";
-    count: number;
-  };
+  import {
+    compareSettings,
+    compareStyles,
+    type ComparisonRow,
+  } from "../utils/settingsDiff";
+  let {
+    refreshSettings = () => Promise.resolve(),
+  }: {
+    refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
+  } = $props();
 
   // holds styles object as string
   let currentCssString: string = $derived.by(() => {
@@ -46,72 +57,111 @@
 
   let activeTab = $state("Settings");
 
-  function resetFileData() {
-    const onError = (label: string) => (error: unknown) => {
-      console.error(`[ai2svelte] ${label} failed:`, error);
-      mount(Toast, {
-        target: document.body,
-        props: {
-          message: `Error resetting file data: ${error instanceof Error ? error.message : String(error)}`,
-          duration: 4000,
-        },
+  let resetBusy = $state(false);
+
+  function notify(message: string) {
+    mount(Toast, { target: document.body, props: { message, duration: 4000 } });
+  }
+
+  async function resetFileData() {
+    if (
+      $updateInProgress ||
+      $settingsConflictBlocked ||
+      $ai2svelteInProgress ||
+      resetBusy ||
+      !$settingsDocumentIdentity
+    )
+      return;
+    resetBusy = true;
+    const identity = $settingsDocumentIdentity;
+    const revision = $documentSettingsRevision;
+    const epoch = $documentLoadEpoch;
+    const changed = () =>
+      $updateInProgress ||
+      $settingsConflictBlocked ||
+      $documentLoadEpoch !== epoch ||
+      $settingsDocumentIdentity !== identity;
+    try {
+      const state = (await evalTS("getDocumentSaveState", identity)) as
+        { name: string; fullPath: string } | undefined;
+      if (!state || changed()) return;
+      const confirmed = await confirmAction({
+        title: "Reset settings",
+        message: `Reset the saved ai2svelte settings of “${state.name}”? Its saved and unsaved CSS styles are kept. This cannot be undone.`,
+        confirmLabel: "Reset settings",
       });
-    };
-    evalTS("setVariable", "ai-settings", {}).catch(
-      onError("setVariable ai-settings"),
-    );
-    evalTS("setVariable", "version", { version: version }).catch(
-      onError("setVariable version"),
-    );
-    alert("File data has been reset. Rerun ai2svelte to save changes.");
+      if (!confirmed || changed()) return;
+      const draftAtConfirmation = { ...$settingsObject };
+      const result = await evalTS(
+        "setSettingsTransaction",
+        { "ai-settings": {}, version: { version } },
+        identity,
+        revision,
+        state.fullPath,
+      );
+      if (!result || typeof result !== "object" || !("state" in result)) {
+        throw new Error("Reset could not be verified.");
+      }
+      if (result.state !== "committed") {
+        if (result.state === "unchanged") await refreshSettings(true);
+        throw new Error(
+          "reason" in result
+            ? String(result.reason)
+            : "Metadata state is unknown.",
+        );
+      }
+      // only the saved AI settings change; CSS and style drafts stay as they are
+      const defaults = await fetchSettings({
+        identity,
+        name: state.name,
+        openIdentities: [identity],
+        settings: {},
+        css: { styleText: "" },
+        version: {},
+        lastSaved: null,
+      });
+      const committedRevision =
+        "revision" in result ? String(result.revision) : undefined;
+      if (
+        !(await reconcileWrite({
+          identity,
+          revision: committedRevision,
+          settings: defaults.settings,
+          savedSettings: defaults.savedSettings,
+          replaceCurrent: true,
+          draftAtConfirmation,
+          previousRevision: revision,
+          epoch,
+        }))
+      ) {
+        await refreshSettings(true);
+      }
+      if (
+        $settingsDocumentIdentity === identity &&
+        $documentSettingsRevision === committedRevision &&
+        !$updateInProgress
+      )
+        lastSaved.set("Never");
+      notify(
+        `Saved settings of “${state.name}” were reset. Its CSS styles and any later drafts or saved changes were kept.`,
+      );
+    } catch (error) {
+      console.error("[ai2svelte] Reset failed:", error);
+      notify(
+        `Error resetting settings: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      resetBusy = false;
+    }
   }
 
   let settingsDiff = $derived.by((): ComparisonRow[] => {
     if ($updateInProgress) return [];
-    const saved = new Map(
-      Object.entries($savedSettings ?? {})
-        .filter(([, value]) => value !== null)
-        .map(([key, value]) => [key, String(value)]),
-    );
-    const current = new Map(
-      Object.entries($settingsObject ?? {})
-        .filter(([, value]) => value !== null)
-        .map(([key, value]) => [key, String(value)]),
-    );
-    return [...new Set([...saved.keys(), ...current.keys()])].map((key) => {
-      if (!saved.has(key)) {
-        return {
-          value: `${key}: ${current.get(key)}`,
-          status: "added",
-          count: 1,
-        };
-      }
-      if (!current.has(key)) {
-        return {
-          value: `${key}: ${saved.get(key)}`,
-          status: "removed",
-          count: 1,
-        };
-      }
-      if (saved.get(key) !== current.get(key)) {
-        return {
-          value: `${key}: ${saved.get(key)} → ${current.get(key)}`,
-          status: "modified",
-          count: 1,
-        };
-      }
-      return { value: `${key}: ${current.get(key)}`, status: "", count: 1 };
-    });
+    return compareSettings($savedSettings ?? {}, $settingsObject ?? {});
   });
-  let stylesDiff = $derived(diffLines(savedCssString, currentCssString));
+  let stylesDiff = $derived(compareStyles(savedCssString, currentCssString));
   let activeDiff = $derived(
-    activeTab === "Settings"
-      ? settingsDiff
-      : stylesDiff.map((row): ComparisonRow => ({
-          value: row.value,
-          status: row.added ? "added" : row.removed ? "removed" : "",
-          count: row.count,
-        })),
+    activeTab === "Settings" ? settingsDiff : stylesDiff,
   );
   let hasDiffContent = $derived(
     activeDiff.some((row) => row.value.trim().length > 0),
@@ -171,7 +221,13 @@
     </p>
   </div>
   <div id="reset-metadata">
-    <button onclick={resetFileData}>Reset file metadata</button>
+    <button
+      disabled={$updateInProgress ||
+        $settingsConflictBlocked ||
+        resetBusy ||
+        !$settingsDocumentIdentity}
+      onclick={resetFileData}>Reset file metadata</button
+    >
   </div>
 </div>
 

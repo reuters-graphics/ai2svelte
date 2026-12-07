@@ -4,7 +4,6 @@
   import {
     settingsObject,
     styles,
-    updateInProgress,
     ai2svelteInProgress,
     savedSettings,
     savedStyles,
@@ -14,13 +13,12 @@
     userShadowsBaked,
     unsavedChanges,
     alertObject,
-    docName,
     cache,
+    updateInProgress,
   } from "./stores";
 
   // BOLT IMPORTS
-  import { csi, evalTS } from "../lib/utils/bolt";
-  import { version } from "../../shared/shared";
+  import { csi } from "../lib/utils/bolt";
 
   // STYLE IMPORT
   import "./index.scss";
@@ -33,17 +31,14 @@
   // OTHER IMPORTS
   import JSON5 from "json5";
   import {
-    fetchSavedSettings,
     loadUserPreferences,
     readFile,
-    saveSettings,
     settingsEqual,
     writeFile,
   } from "./utils/utils";
   import { bakeShadows } from "./utils/bakeShadows";
   import { precheck } from "./precheck/precheck.js";
-  import { fetchSettings } from "./utils/utils";
-  import { refreshExportCleanup } from "./utils/exportCleanup";
+  import { createDocumentSettingsLoader } from "./utils/documentSettings";
   import type { SettingsObject } from "./Tabs/types";
 
   // TABS
@@ -67,8 +62,10 @@
 
   let splashScreen: boolean = $state(false);
   let activeTab: string = $state("HOME");
-  let previousSettings: SettingsObject | undefined = $state();
   let textTab = $state<{ confirmLeave: () => boolean }>();
+  const documentSettings = createDocumentSettingsLoader();
+  const refreshSettings = (restoreCache = false) =>
+    documentSettings.load(undefined, restoreCache);
 
   async function changeTab(value: string) {
     if (textPreview.busy) return;
@@ -122,102 +119,57 @@
     }
   }
 
-  /**
-   * Restores settings/styles from the in-memory cache when the active AI document
-   * changes. Falls back to a full fetchSettings() if no cache entry exists.
-   */
-  async function handleCache() {
-    try {
-      $docName = ((await evalTS("getDocumentName")) as unknown as string) || "";
-
-      const activeDocs =
-        ((await evalTS("getActiveDocumentsNames")) as string[]) || [];
-
-      // Evict cache entries for documents that are no longer open
-      Object.keys($cache).forEach((key) => {
-        if (!activeDocs.includes(key)) {
-          delete $cache[key];
-        }
-      });
-
-      // An empty {} settingsObject is truthy, so a poisoned/empty cache entry
-      // would otherwise count as a hit and get restored, and fetchSettings()
-      // would never run — leaving $settingsObject empty and the first run
-      // exporting with default paths. Require actual keys to count as a hit.
-      const cached = $cache[$docName]?.settingsObject as
-        SettingsObject | undefined;
-      const cacheHit = !!cached && Object.keys(cached).length > 0;
-      if (cacheHit) {
-        // Snapshot cached values BEFORE touching any store. The `cache` derived
-        // re-snapshots get(styles) on every settingsObject change, so assigning
-        // settingsObject first would overwrite cacheObj[docName].styles with the
-        // previous document's styles — which we'd then read back on the next line.
-        const cachedSettings = cached;
-        const cachedStyles = $cache[$docName].styles;
-        await fetchSavedSettings();
-        $settingsObject = cachedSettings;
-        $styles = cachedStyles;
-      } else {
-        // Must be awaited: performPrecheck() awaits handleCache() and then
-        // flips $updateInProgress false, which is what unblocks RunButton.
-        // A fire-and-forget call here let the button run before settings
-        // (e.g. the export path) had actually loaded from the doc.
-        await fetchSettings().catch((err) => {
-          console.error("[ai2svelte] fetchSettings failed:", err);
-        });
-      }
-    } catch (err) {
-      console.error("[ai2svelte] handleCache failed:", err);
-    } finally {
-      await refreshExportCleanup();
-    }
-  }
-
   async function performPrecheck() {
-    if (await reconcileTextPreview()) {
-      activeTab = "TEXT";
-      $updateInProgress = false;
-      fetchStyleJSONs();
-      splashScreen = true;
-      return;
-    }
-    // Must be awaited before handleCache(): precheck() -> checkVersion() reads
-    // the document's hidden XMP data (getVariable "version"). handleCache() ->
-    // fetchSettings() reads the same file's XMP (getVariable "ai-settings").
-    // Run un-awaited, these two XMPFile reads on the same .ai file overlap and
-    // the ai-settings read can fail, leaving $settingsObject empty — so the
-    // first run exports with default paths. Serialize them.
-    await precheck().catch((err: unknown) => {
-      console.error("[ai2svelte] precheck failed:", err);
+    await documentSettings.load(async () => {
+      if (await reconcileTextPreview()) {
+        activeTab = "TEXT";
+        return true;
+      }
+      await precheck();
     });
-
-    await handleCache().catch((err) => {
-      console.error("[ai2svelte] handleCache error during precheck:", err);
-    });
-
-    $updateInProgress = false;
-
     fetchStyleJSONs();
   }
 
+  let mounted = $state(false);
+  let pendingActivation = $state(false);
+  function deferActivation() {
+    documentSettings.invalidate();
+    pendingActivation = true;
+    $updateInProgress = true;
+  }
+
+  $effect(() => {
+    if (
+      mounted &&
+      pendingActivation &&
+      !$ai2svelteInProgress &&
+      !textPreview.busy
+    ) {
+      pendingActivation = false;
+      untrack(() => void documentSettings.load(reconcileTextPreview));
+    }
+  });
+
   onMount(() => {
-    const handlePreviewEnd = async () => {
-      $updateInProgress = true;
-      try {
-        await handleCache();
-      } finally {
-        $updateInProgress = false;
-      }
+    mounted = true;
+    const unsubscribeCache = cache.subscribe(() => {});
+    const handlePreviewEnd = () => {
+      deferActivation();
+    };
+    const handleDocumentChange = () => {
+      // Native conversion and preview confirmation can emit activations
+      // while their ownership is unsettled. Remember the event, block edits,
+      // and reconcile the final native document once the busy work ends.
+      deferActivation();
     };
     window.addEventListener("text-preview-ended", handlePreviewEnd);
     if (window.cep) {
-      $updateInProgress = true;
+      csi.addEventListener("documentAfterActivate", handleDocumentChange);
 
       performPrecheck().catch((err) => {
         console.error("[ai2svelte] performPrecheck failed:", err);
       });
 
-      previousSettings = { ...$settingsObject };
       splashScreen = true;
     } else {
       // No Illustrator host: seed defaults so the tabs render in a browser
@@ -230,29 +182,15 @@
     }
 
     return () => {
+      mounted = false;
+      documentSettings.invalidate();
+      unsubscribeCache();
       window.removeEventListener("text-preview-ended", handlePreviewEnd);
+      if (window.cep) {
+        csi.removeEventListener("documentAfterActivate", handleDocumentChange);
+      }
       if (window.cep && textPreview.active && !textPreview.busy) {
         void returnToOriginal();
-      }
-
-      // Save settings on panel unload if they changed.
-      // Note: in a CEP runtime the panel is rarely truly unloaded,
-      // but this acts as a safety net for browser testing.
-      if (
-        window.cep &&
-        !textPreview.active &&
-        !textPreview.busy &&
-        !textPreview.blocked
-      ) {
-        if (
-          JSON.stringify(previousSettings) !== JSON.stringify($settingsObject)
-        ) {
-          saveSettings(
-            $settingsObject,
-            { styleText: $styles?.root?.toString() },
-            version,
-          );
-        }
       }
     };
   });
@@ -275,31 +213,6 @@
       }
     }
   });
-
-  // Re-fetch settings when the active Illustrator document changes
-  $effect(() => {
-    if (csi && window.cep) {
-      untrack(() => {
-        csi.addEventListener("documentAfterActivate", async () => {
-          // Skip if ai2svelte is mid-run — the window may focus in/out during that
-          if ($ai2svelteInProgress) return;
-          if (await reconcileTextPreview()) return;
-
-          // Gate the run button while the new document's settings load, same as
-          // performPrecheck. Without this, running right after a doc switch fires
-          // with the previous doc's (or empty) settings — wrong export path.
-          $updateInProgress = true;
-          await handleCache().catch((err) => {
-            console.error(
-              "[ai2svelte] handleCache error on document change:",
-              err,
-            );
-          });
-          $updateInProgress = false;
-        });
-      });
-    }
-  });
 </script>
 
 {#if splashScreen}
@@ -313,16 +226,16 @@
     {#if textPreview.blocked}
       <Alert message={textPreview.error} />
     {/if}
-    <TabBar activeLabel={activeTab} onChange={changeTab} />
+    <TabBar activeLabel={activeTab} onChange={changeTab} {refreshSettings} />
 
     {#if activeTab === "HOME"}
-      <Home refreshSettings={fetchSettings} />
+      <Home {refreshSettings} />
     {:else if activeTab === "STYLES"}
       <Styles />
     {:else if activeTab === "SETTINGS"}
       <Settings />
     {:else if activeTab === "CHANGES"}
-      <Changes />
+      <Changes {refreshSettings} />
     {:else if activeTab === "TEXT"}
       <Text bind:this={textTab} />
     {/if}

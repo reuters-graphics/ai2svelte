@@ -7,6 +7,8 @@ import {
   stylesString,
   settingsObject,
   docName,
+  settingsDocumentIdentity,
+  updateInProgress,
   cacheObj,
   cache,
   commitStyles,
@@ -45,6 +47,8 @@ describe("stylesString derived store", () => {
 
 describe("cache derived store", () => {
   beforeEach(() => {
+    updateInProgress.set(false);
+    settingsDocumentIdentity.set("");
     docName.set("");
     settingsObject.set({});
     // Clear any entries left by prior tests
@@ -57,6 +61,7 @@ describe("cache derived store", () => {
     const result = await makeResult("");
     styles.set(result);
     docName.set("design.ai");
+    settingsDocumentIdentity.set("design.ai");
     settingsObject.set({ scale: 2 });
     get(cache); // trigger the derived store
     expect(cacheObj["design.ai"]).toBeDefined();
@@ -76,6 +81,7 @@ describe("cache derived store", () => {
     const result = await makeResult("");
     styles.set(result);
     docName.set("update-test.ai");
+    settingsDocumentIdentity.set("update-test.ai");
     settingsObject.set({ v: 1 });
     get(cache);
     settingsObject.set({ v: 2 });
@@ -91,6 +97,7 @@ describe("cache derived store", () => {
     // Doc A visited and cached with its own styles
     const stylesA = await makeResult(".doc-a { color: red; }");
     docName.set("a.ai");
+    settingsDocumentIdentity.set("a.ai");
     settingsObject.set({ doc: "a" });
     styles.set(stylesA);
     get(cache);
@@ -98,12 +105,14 @@ describe("cache derived store", () => {
     // Switch to doc B — its styles now live in the styles store
     const stylesB = await makeResult(".doc-b { color: blue; }");
     docName.set("b.ai");
+    settingsDocumentIdentity.set("b.ai");
     settingsObject.set({ doc: "b" });
     styles.set(stylesB);
     get(cache);
 
     // Switch back to A: mirror handleCache's fixed order (capture, then assign)
     docName.set("a.ai");
+    settingsDocumentIdentity.set("a.ai");
     const cachedSettings = cacheObj["a.ai"].settingsObject;
     const cachedStyles = cacheObj["a.ai"].styles;
     settingsObject.set(cachedSettings);
@@ -119,6 +128,7 @@ describe("cache derived store", () => {
 
 describe("commitStyles", () => {
   beforeEach(() => {
+    updateInProgress.set(false);
     docName.set("doc-a.ai");
   });
 
@@ -145,6 +155,14 @@ describe("commitStyles", () => {
     resolveParse!(await makeResult(".stale-from-doc-a { color: red; }"));
     await commitPromise;
 
+    expect(get(styles)).toBe(before);
+  });
+
+  it("discards edits made while another document is loading", async () => {
+    const before = await makeResult(".previous { color: blue; }");
+    styles.set(before);
+    updateInProgress.set(true);
+    await commitStyles(makeResult(".wrong-document { color: red; }"));
     expect(get(styles)).toBe(before);
   });
 });

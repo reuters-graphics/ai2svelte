@@ -1,6 +1,9 @@
 <script lang="ts">
   import {
     settingsObject,
+    settingsDocumentIdentity,
+    documentSettingsRevision,
+    settingsConflictBlocked,
     stylesString,
     styles,
     ai2svelteInProgress,
@@ -11,11 +14,17 @@
     trackedExportDocument,
     unusedExportFiles,
     unusedExportDocument,
+    flushStyleDraft,
   } from "../../stores";
+  import { reconcileWrite } from "../../utils/documentSettings";
   import { evalTS } from "../../../lib/utils/bolt";
   import { fs, path } from "../../../lib/cep/node";
   import { mount } from "svelte";
   import type { Scripts } from "@esTypes/index";
+  import {
+    isDocumentChangedError,
+    isSaveConsentError,
+  } from "../../../../shared/documentSettings";
 
   import { userData } from "../../state.svelte";
   import { saveSettings, tooltipSettings, writeFile } from "../../utils/utils";
@@ -25,6 +34,7 @@
   import { findMissingStyles } from "../../utils/cssUtils";
   import { processRasterJobs, type RasterJob } from "../../utils/rasterJobs";
   import { withWatchdog } from "../../utils/exportControl";
+  import { authorizeOriginalSave } from "../../utils/saveConsent";
 
   import { version } from "../../../../shared/shared";
   import { tooltip } from "svooltip";
@@ -44,7 +54,13 @@
   } from "../../utils/exportManifest";
   import type { ExportManifest } from "../../../../shared/exportManifest";
 
-  let { refreshSettings = () => {}, minimal = false } = $props();
+  let {
+    refreshSettings = () => {},
+    minimal = false,
+  }: {
+    refreshSettings?: (restoreCache?: boolean) => void | Promise<void>;
+    minimal?: boolean;
+  } = $props();
   let cleanupDialog = $state<HTMLDialogElement>();
   let cleanupFiles = $state<string[]>([]);
   let selectedCleanupFiles = $state<string[]>([]);
@@ -327,31 +343,92 @@
   // gate, before the shared $ai2svelteInProgress store is set.
   let starting = $state(false);
 
+  // Shared by every failure after the export started: engine errors, thrown
+  // exceptions and image jobs that did not finish. The output files already
+  // written are not rolled back; only the saved metadata is untouched.
+  function failureMessage(reason: string) {
+    return `Export failed: ${reason}. Your previously saved ai2svelte settings and styles were kept unchanged. The attempted settings and styles remain an unsaved draft in this document so you can correct them and try again. Files already written to the output folder were not removed.`;
+  }
+
+  async function reloadBlockedExport() {
+    $ai2svelteInProgress = false;
+    $alertObject = {
+      flag: true,
+      message:
+        "The document changed or its settings are still loading. Export was not started. Run again once settings finish loading.",
+    };
+    logEvent("export-blocked", { reason: "document-settings-changed" });
+    await refreshSettings(true);
+  }
+
   async function runAi2Svelte(
     event: MouseEvent & { currentTarget: HTMLButtonElement },
   ) {
     if (
       $ai2svelteInProgress ||
+      $updateInProgress ||
+      $settingsConflictBlocked ||
       starting ||
       textPreview.active ||
       textPreview.busy ||
       textPreview.blocked
     )
       return;
+    const expectedSettingsIdentity = $settingsDocumentIdentity;
+    const expectedRevision = $documentSettingsRevision;
+    if (window.cep && !expectedSettingsIdentity) {
+      await reloadBlockedExport();
+      return;
+    }
     starting = true;
     try {
-      await runExport(event.currentTarget);
+      await runExport(
+        event.currentTarget,
+        expectedSettingsIdentity,
+        expectedRevision,
+      );
     } finally {
       starting = false;
       $ai2svelteInProgress = false; // never leave the other button stuck
     }
   }
 
-  async function runExport(source: HTMLButtonElement) {
+  async function runExport(
+    source: HTMLButtonElement,
+    expectedSettingsIdentity: string,
+    expectedRevision: string,
+  ) {
     // let disabled state kick in
     await delay(500);
 
     if (window.cep) {
+      if (
+        $updateInProgress ||
+        $settingsDocumentIdentity !== expectedSettingsIdentity
+      ) {
+        await reloadBlockedExport();
+        return;
+      }
+      // an edit still waiting to parse belongs in this export
+      if (!(await flushStyleDraft(expectedSettingsIdentity))) {
+        $alertObject = {
+          flag: true,
+          message:
+            "The CSS in the Styles tab has an error that must be fixed before exporting. Nothing was exported or saved.",
+        };
+        return;
+      }
+      if (
+        $updateInProgress ||
+        $settingsDocumentIdentity !== expectedSettingsIdentity
+      ) {
+        await reloadBlockedExport();
+        return;
+      }
+      const exportSettings = { ...$settingsObject };
+      const exportCSS = $stylesString;
+      const exportStyleText = $styles?.root?.toString();
+      const exportFonts = { ...userData.fontsConfig };
       // Warn once about styles missing from the local library; a second run
       // with the same missing styles exports them as empty styles.
       const missingStyles = findMissingStyles($styles);
@@ -376,6 +453,13 @@
       let previousManifest: ExportManifest | null = null;
       let nextManifest: ExportManifest | null = null;
       let unusedFiles: string[] = [];
+      let images = {
+        outputFiles: [] as string[],
+        failed: [] as RasterJob[],
+        converted: 0,
+        dropped: 0,
+        keptAsPng: 0,
+      };
       $ai2svelteInProgress = true;
 
       // set show_completion_dialog_box
@@ -385,80 +469,88 @@
         // warnings for its completion alert. deferCompletion: it keeps the
         // progress bar open and holds the alert until finishAi2Svelte, so the
         // image pass below shows in the same bar and "done" means done.
+        const allowOriginalSave = await authorizeOriginalSave(
+          expectedSettingsIdentity,
+          "export",
+        );
         const exportContext = await withWatchdog(
-          withSnapshot(async () => {
-            const t = Date.now();
-            try {
-              const translationDocument = (await evalTS(
-                "fetchTextTranslationDocument",
-              )) as
-                { identity: string; path: string; data: unknown } | undefined;
-              if (!translationDocument?.identity || !translationDocument.path) {
-                throw new Error(
-                  "Save the active Illustrator document before exporting.",
-                );
-              }
-              const document = {
-                identity: translationDocument.identity,
-                path: translationDocument.path,
-              };
-              trackedExportDocument.set(document);
-              let manifest: ExportManifest | null = null;
+          withSnapshot(
+            async () => {
+              const t = Date.now();
               try {
-                manifest = parseExportManifest(
-                  await evalTS(
-                    "getExportManifest",
-                    translationDocument.identity,
-                  ),
+                const translationDocument = await evalTS(
+                  "fetchExportDocument",
+                  expectedSettingsIdentity,
                 );
-                if (!manifest) {
-                  console.error(
-                    "[ai2svelte] the document export manifest is invalid; cleanup review is disabled for this run.",
+                if (
+                  !translationDocument?.identity ||
+                  !translationDocument.path
+                ) {
+                  throw new Error(
+                    "Save the active Illustrator document before exporting.",
                   );
                 }
-              } catch (error) {
-                console.error(
-                  "[ai2svelte] couldn't read the document export manifest:",
-                  error,
+                const document = {
+                  identity: translationDocument.identity,
+                  path: translationDocument.path,
+                };
+                trackedExportDocument.set(document);
+                let manifest: ExportManifest | null = null;
+                try {
+                  manifest = parseExportManifest(
+                    await evalTS(
+                      "getExportManifest",
+                      translationDocument.identity,
+                    ),
+                  );
+                  if (!manifest) {
+                    console.error(
+                      "[ai2svelte] the document export manifest is invalid; cleanup review is disabled for this run.",
+                    );
+                  }
+                } catch (error) {
+                  console.error(
+                    "[ai2svelte] couldn't read the document export manifest:",
+                    error,
+                  );
+                }
+                const textTranslations = canonicalizeTextTranslationStore(
+                  parseTextTranslationStore(translationDocument.data),
+                  canonicalizeLanguageTag,
                 );
+                const result = await evalTS(
+                  "runAi2Svelte",
+                  {
+                    settings: {
+                      show_completion_dialog_box: true,
+                      ...exportSettings,
+                    },
+                    code: {
+                      css: exportCSS,
+                      fontsConfig: exportFonts,
+                    },
+                    deferCompletion: true,
+                    textTranslations,
+                  },
+                  translationDocument.identity,
+                  expectedSettingsIdentity,
+                  allowOriginalSave,
+                  expectedRevision,
+                );
+                return { result, document, manifest };
+              } finally {
+                engineMs = Date.now() - t;
               }
-              const textTranslations = canonicalizeTextTranslationStore(
-                parseTextTranslationStore(translationDocument.data),
-                canonicalizeLanguageTag,
-              );
-              const result = await evalTS(
-                "runAi2Svelte",
-                {
-                  settings: {
-                    show_completion_dialog_box: true,
-                    ...$settingsObject,
-                  },
-                  code: {
-                    css: $stylesString,
-                    fontsConfig: userData.fontsConfig,
-                  },
-                  deferCompletion: true,
-                  textTranslations,
-                },
-                translationDocument.identity,
-              );
-              return { result, document, manifest };
-            } finally {
-              engineMs = Date.now() - t;
-            }
-          }),
+            },
+            expectedSettingsIdentity,
+            allowOriginalSave,
+            expectedRevision,
+          ),
         );
         result = exportContext.result;
         exportDocument = exportContext.document;
         previousManifest = exportContext.manifest;
         missingFontFamilies = result?.missingFontFamilies ?? [];
-        let images = {
-          outputFiles: [] as string[],
-          failed: [] as RasterJob[],
-          converted: 0,
-          dropped: 0,
-          keptAsPng: 0,
-        };
         const imagesStart = Date.now();
         try {
           images = await processRasterJobs(
@@ -505,9 +597,13 @@
           );
           if (!result?.errors?.length && svelteFiles.length) {
             try {
-              const svelteContents = svelteFiles.map((file) =>
-                fs.readFileSync(file, "utf8"),
-              );
+              // Earlier batch outputs may still use assets the latest run doesn't.
+              const svelteContents = resolveOutputPaths(
+                nextManifest.files,
+                exportDocument.path,
+              )
+                .filter((file) => file.toLowerCase().endsWith(".svelte"))
+                .map((file) => fs.readFileSync(file, "utf8"));
               unusedFiles = findUnreferencedAssets(
                 previousFiles,
                 svelteContents,
@@ -552,6 +648,22 @@
           });
         }
       } catch (error) {
+        if (isDocumentChangedError(error)) {
+          console.warn("[ai2svelte] blocked stale-document export:", error);
+          await reloadBlockedExport();
+          return;
+        }
+        if (isSaveConsentError(error)) {
+          mount(Toast, {
+            target: document.body,
+            props: {
+              message:
+                error instanceof Error ? error.message : "Export canceled.",
+              duration: 5000,
+            },
+          });
+          return;
+        }
         const doc = lastSnapshot();
         logEvent("export-result", {
           summary: {
@@ -567,11 +679,57 @@
         mount(Toast, {
           target: document.body,
           props: {
-            message: `Error running ai2svelte: ${error instanceof Error ? error.message : String(error)}`,
-            duration: 4000,
+            message: failureMessage(
+              error instanceof Error ? error.message : String(error),
+            ),
+            duration: 7000,
           },
         });
         $ai2svelteInProgress = false;
+        return;
+      }
+
+      const ok =
+        !!result && !result.errors?.length && images.failed.length === 0;
+      if (!ok) {
+        const reason =
+          result?.errors?.join("; ") ||
+          (images.failed.length
+            ? `${images.failed.length} image job(s) did not finish`
+            : "the export did not produce a usable result");
+        mount(Toast, {
+          target: document.body,
+          props: {
+            message: failureMessage(reason),
+            duration: 7000,
+          },
+        });
+        return;
+      }
+
+      const saved = await saveSettings(
+        exportSettings,
+        {
+          styleText: exportStyleText,
+        },
+        version,
+        expectedSettingsIdentity,
+        expectedRevision,
+        exportDocument?.path,
+        nextManifest,
+      );
+      if (saved.state !== "committed") {
+        mount(Toast, {
+          target: document.body,
+          props: {
+            message:
+              saved.state === "unchanged"
+                ? `Export completed, but settings were not saved: ${saved.reason ?? "the saved settings changed externally"}. Your draft remains available.`
+                : `Export completed, but metadata state is unknown: ${saved.reason ?? "the write could not be verified"}. Inspect the document before retrying.`,
+            duration: 7000,
+          },
+        });
+        if (saved.state === "unchanged") await refreshSettings(true);
         return;
       }
 
@@ -583,50 +741,19 @@
         writeFile("user-settings.json", userData);
       }
 
-      const ok = !!result && !result.errors?.length;
-      const saved = await saveSettings(
-        $settingsObject,
-        {
-          styleText: $styles?.root?.toString(),
-        },
-        version,
-      );
-      if (!saved) {
-        mount(Toast, {
-          target: document.body,
-          props: {
-            message: "Settings could not be saved to the document",
-            duration: 4000,
-          },
-        });
+      // Record the write for the document that owns it; whichever document is
+      // active now, or edits made during the export, are left alone.
+      if (
+        !(await reconcileWrite({
+          identity: expectedSettingsIdentity,
+          revision: saved.revision,
+          previousRevision: expectedRevision,
+          settings: exportSettings,
+          styleText: exportStyleText ?? "",
+        }))
+      ) {
+        await refreshSettings(true);
       }
-
-      if (exportDocument && nextManifest) {
-        try {
-          const manifestSaved = await evalTS(
-            "setExportManifest",
-            exportDocument.identity,
-            nextManifest,
-          );
-          if (!manifestSaved) {
-            throw new Error("The document export manifest could not be saved.");
-          }
-        } catch (error) {
-          console.error("[ai2svelte] couldn't save export manifest:", error);
-          mount(Toast, {
-            target: document.body,
-            props: {
-              message:
-                "The export finished, but its cleanup history could not be saved to the document.",
-              duration: 4000,
-            },
-          });
-        }
-      }
-
-      // fetch updated settings
-      // and update the UI
-      await refreshSettings();
 
       if (unusedFiles.length && exportDocument) {
         openCleanupDialog(unusedFiles, exportDocument, "unused");
@@ -645,6 +772,7 @@
   data-wave-type={minimal ? "center" : undefined}
   class:running={$ai2svelteInProgress || starting}
   disabled={$updateInProgress ||
+    $settingsConflictBlocked ||
     $ai2svelteInProgress ||
     starting ||
     textPreview.active ||

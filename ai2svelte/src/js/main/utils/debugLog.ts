@@ -7,6 +7,7 @@ import { fs, path } from "../../lib/cep/node";
 // touched inside functions, never at module load
 import { csi, evalTS } from "../../lib/utils/bolt";
 import { ns, version } from "../../../shared/shared";
+import { isExportRefusalError } from "../../../shared/documentSettings";
 
 const MAX_SESSIONS = 5; // per .ai file with a kept snapshot, plus 5 with none
 const MAX_SNAPSHOTS = 3; // one per .ai file, so at most 3 files
@@ -240,16 +241,29 @@ export function lastSnapshot(): SnapshotData | undefined {
 // Saves the active .ai file if it has unsaved edits, then copies it, before
 // running `run` -- so the copy is exactly the artwork `run` sees.
 // A failed snapshot is logged and never blocks the user's action.
-export async function withSnapshot<T>(run: () => Promise<T>): Promise<T> {
+export async function withSnapshot<T>(
+  run: () => Promise<T>,
+  expectedSettingsIdentity?: string,
+  allowOriginalSave = false,
+  expectedRevision?: string,
+): Promise<T> {
   lastSnap = undefined;
   if (window.cep) {
     try {
       const dir = path.join(debugDir(), "snapshots");
       fs.mkdirSync(dir, { recursive: true });
-      const snap = await evalTS(
-        "saveAndSnapshotDocument",
-        path.join(dir, stamp() + "-"),
-      );
+      const prefix = path.join(dir, stamp() + "-");
+      const snap =
+        expectedSettingsIdentity === undefined
+          ? await evalTS("saveAndSnapshotDocument", prefix)
+          : await evalTS(
+              "saveAndSnapshotDocument",
+              prefix,
+              expectedSettingsIdentity,
+              allowOriginalSave,
+              ...((expectedRevision === undefined ? [] : [expectedRevision]) as
+                [] | [string]),
+            );
       logEvent("snapshot", snap);
       lastSnap = snap;
       // replay only uses a file's newest snapshot, so drop its older copies
@@ -265,6 +279,9 @@ export async function withSnapshot<T>(run: () => Promise<T>): Promise<T> {
       pruneSessions(MAX_SESSIONS);
     } catch (e) {
       logEvent("snapshot-failed", toPlain(e));
+      // refusals (consent, context) must stop the export; only ordinary
+      // snapshot I/O trouble is nonfatal
+      if (isExportRefusalError(e)) throw e;
     }
   }
   return run();

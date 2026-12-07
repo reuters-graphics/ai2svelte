@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as realFs from "node:fs";
 import * as realPath from "node:path";
-import os from "node:os";
 
 // outside CEP lib/cep/node exports empty objects; give debugLog real Node modules
 vi.mock("../../../lib/cep/node", () => ({ fs: realFs, path: realPath }));
@@ -26,7 +25,9 @@ function readLines(dir: string) {
 }
 
 beforeEach(() => {
-  tmp = realFs.mkdtempSync(realPath.join(os.tmpdir(), "debuglog-"));
+  tmp = realFs.mkdtempSync(
+    realPath.join(process.cwd(), `.debuglog-test-${process.pid}-`),
+  );
   vi.stubGlobal("cep", {});
 });
 
@@ -145,6 +146,44 @@ describe("debugLog", () => {
 
     await withSnapshot(async () => {});
     expect(realFs.readdirSync(dir).sort()).toEqual([otherDoc, latest]);
+  });
+
+  it("does not continue export when the snapshot rejects a different document", async () => {
+    const { withSnapshot, evalTS } = await freshModule();
+    const error = {
+      name: "DocumentChangedError",
+      message: "The active document changed",
+    };
+    evalTS.mockRejectedValueOnce(error);
+    const run = vi.fn();
+
+    await expect(withSnapshot(run, "session-1")).rejects.toBe(error);
+    expect(evalTS).toHaveBeenCalledWith(
+      "saveAndSnapshotDocument",
+      expect.any(String),
+      "session-1",
+      false,
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "DocumentChangedError",
+    "SaveConsentCancelledError",
+    "SaveConsentRequiredError",
+  ])("withSnapshot never runs the export after a %s", async (name) => {
+    const { withSnapshot, evalTS } = await freshModule();
+    const error = { name, message: "refused" };
+    evalTS.mockRejectedValueOnce(error);
+    const run = vi.fn();
+    await expect(withSnapshot(run, "session-1", false)).rejects.toBe(error);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("withSnapshot treats a plain snapshot I/O failure as nonfatal", async () => {
+    const { withSnapshot, evalTS } = await freshModule();
+    evalTS.mockRejectedValueOnce(new Error("disk full"));
+    expect(await withSnapshot(async () => "ran", "session-1")).toBe("ran");
   });
 
   it("withSnapshot keeps the newest 5 sessions per file with a snapshot, plus 5 with none", async () => {
@@ -271,7 +310,9 @@ describe("debugLog", () => {
     });
     expect(findDebugData("/work/none.ai")).toBeNull();
 
-    const out = realFs.mkdtempSync(realPath.join(os.tmpdir(), "debugout-"));
+    const out = realFs.mkdtempSync(
+      realPath.join(process.cwd(), ".debugout-test-"),
+    );
     const dest = exportDebugReport(out, data!);
     expect(realFs.readdirSync(realPath.join(dest, "sessions")).sort()).toEqual([
       "a.jsonl",
